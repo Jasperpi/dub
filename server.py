@@ -1,8 +1,14 @@
 """Dub: turn a YouTube or SoundCloud link into an MP3 or WAV in ~/Downloads.
 
-Runs only on this computer (127.0.0.1). Start it with the launcher next to this
-file, or `python3 server.py`. Needs the packages in requirements.txt; uses the
-system ffmpeg when there is one, otherwise the copy that imageio-ffmpeg ships.
+Runs only on this computer (127.0.0.1). Two ways to run it:
+
+- From source: the launcher next to this file, or `python3 server.py`. Needs the
+  packages in requirements.txt; uses the system ffmpeg when there is one,
+  otherwise the copy that imageio-ffmpeg ships.
+- As Dub.app (built by .github/workflows/release.yml): the app starts this
+  server as a background process, opens the browser and exits, so that opening
+  the app again just reopens the page. The server quits by itself a few
+  minutes after the last tab closes.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,13 +29,31 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
-import yt_dlp
+import updater
 
-HERE = Path(__file__).resolve().parent
-# The launcher installs Deno (YouTube needs a JavaScript runtime) next to this
-# Python; put that folder on PATH so yt-dlp finds it without an activated venv.
-os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
+YTDLP_SOURCE = updater.prefer_updated() and "updated"
+try:
+    import yt_dlp
+except Exception:  # a downloaded yt-dlp that won't import: use the bundled one
+    updater.drop_updated()
+    YTDLP_SOURCE = None
+    import yt_dlp
+
+APP = updater.FROZEN
+VERSION = "1.0.0"
+if APP:
+    HERE = Path(sys._MEIPASS)
+    BIN = HERE / "bin"  # ffmpeg and deno, placed here by the build
+else:
+    HERE = Path(__file__).resolve().parent
+    # The launcher installs Deno next to the venv's Python.
+    BIN = Path(sys.executable).parent
+# yt-dlp finds Deno (YouTube needs a JavaScript runtime) on PATH.
+os.environ["PATH"] = str(BIN) + os.pathsep + os.environ.get("PATH", "")
 PORT = int(os.environ.get("DUB_PORT", "8765"))
+PORTS = range(PORT, PORT + 10)
+# Seconds without an open page before the app quits.
+IDLE_QUIT = int(os.environ.get("DUB_IDLE_QUIT", "180"))
 OUT_DIR = Path(os.environ.get("DUB_DIR", Path.home() / "Downloads")).expanduser()
 BITRATES = (64, 96, 128, 160, 192, 256, 320)
 FORMATS = ("mp3", "wav")
@@ -46,6 +71,10 @@ HOSTS = {
 
 
 def find_ffmpeg() -> str:
+    if APP:
+        bundled = sorted(BIN.glob("ffmpeg*"))
+        if bundled:
+            return str(bundled[0])
     found = shutil.which("ffmpeg")
     if found:
         return found
@@ -119,6 +148,7 @@ def probe(url: str) -> dict:
 
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
+LAST_SEEN = time.monotonic()
 
 
 def update(job_id: str, **fields) -> None:
@@ -235,8 +265,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         elif path == "/api/ping":
+            global LAST_SEEN
+            LAST_SEEN = time.monotonic()
             self.send_json(200, {"dub": True, "out": str(OUT_DIR), "home": str(Path.home()),
-                                 "platform": sys.platform})
+                                 "platform": sys.platform, "app": APP, "version": VERSION,
+                                 "ytdlp": yt_dlp.version.__version__})
         elif path.startswith("/api/jobs/"):
             with LOCK:
                 job = dict(JOBS.get(path.rsplit("/", 1)[-1]) or {})
@@ -275,6 +308,11 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=run_job, args=(job_id, url, fmt, kbps), daemon=True).start()
             return self.send_json(202, {"id": job_id})
 
+        if path == "/api/quit" and APP:
+            self.send_json(200, {"ok": True})
+            threading.Timer(0.3, os._exit, args=(0,)).start()
+            return
+
         if path == "/api/reveal":
             target = Path(str(body.get("path") or ""))
             try:
@@ -289,24 +327,91 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
-def already_running(port: int) -> bool:
+def running_port() -> int | None:
+    for port in PORTS:
+        try:
+            with urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=0.5) as r:
+                if json.load(r).get("dub") is True:
+                    return port
+        except Exception:
+            continue
+    return None
+
+
+def bind() -> ThreadingHTTPServer:
+    for port in PORTS:
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        except OSError:
+            continue
+    raise SystemExit(f"Ports {PORTS.start} to {PORTS.stop - 1} are all in use.")
+
+
+def log_path() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Logs" / "Dub.log"
+    return updater.support_dir() / "dub.log"
+
+
+def launch_background() -> None:
+    """The app's front door: open the page, starting the server if needed."""
+    port = running_port()
+    if port:
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(f"http://127.0.0.1:{port}/")
+        return
+    log = log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    args = [sys.executable, "--serve", *[a for a in sys.argv[1:] if a == "--no-browser"]]
+    kwargs = {"stdin": subprocess.DEVNULL, "stdout": log.open("ab"), "stderr": subprocess.STDOUT}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(args, **kwargs)
+
+
+def busy() -> bool:
+    with LOCK:
+        return any(j["state"] in ("queued", "downloading", "converting") for j in JOBS.values())
+
+
+def quit_when_idle() -> None:
+    while True:
+        time.sleep(15)
+        if time.monotonic() - LAST_SEEN > IDLE_QUIT and not busy():
+            print("No page open for a while; quitting.", flush=True)
+            os._exit(0)
+
+
+def update_in_background() -> None:
     try:
-        with urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1) as r:
-            return json.load(r).get("dub") is True
-    except Exception:
-        return False
+        updater.check_for_update(log=lambda m: print(m, flush=True))
+    except Exception as exc:
+        print(f"yt-dlp update check failed: {exc}", flush=True)
 
 
 def main() -> None:
-    url = f"http://127.0.0.1:{PORT}/"
-    if already_running(PORT):
-        print(f"Dub is already running at {url}")
-        webbrowser.open(url)
+    if APP and "--serve" not in sys.argv:
+        return launch_background()
+
+    port = running_port()
+    if port:
+        print(f"Dub is already running at http://127.0.0.1:{port}/")
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(f"http://127.0.0.1:{port}/")
         return
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Dub is running at {url}")
-    print(f"Files go to {OUT_DIR}")
-    print("Close this window (or press Ctrl+C) to stop it.")
+    server = bind()
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"Dub {VERSION} is running at {url}", flush=True)
+    print(f"yt-dlp {yt_dlp.version.__version__} ({YTDLP_SOURCE or 'bundled'}) from "
+          f"{Path(yt_dlp.__file__).parent}", flush=True)
+    print(f"Files go to {OUT_DIR}", flush=True)
+    if APP:
+        threading.Thread(target=quit_when_idle, daemon=True).start()
+        threading.Thread(target=update_in_background, daemon=True).start()
+    else:
+        print("Close this window (or press Ctrl+C) to stop it.")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.4, webbrowser.open, args=(url,)).start()
     try:

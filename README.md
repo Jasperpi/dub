@@ -1,33 +1,54 @@
 # Dub
 
 Paste a YouTube or SoundCloud link and get an MP3 (64 to 320 kbps) or a WAV in
-`~/Downloads`. It runs only on your Mac: a small Python server at
+`~/Downloads`. It runs only on your Mac: a small local server at
 `http://127.0.0.1:8765` and one page. MP3s get the title, the artist and the
 cover art, so they look right in Music.
 
-## On the Mac
+## Download
+
+Get the app from the
+[latest release](https://github.com/Jasperpi/dub/releases/latest):
+`Dub-apple-silicon.zip` for M-series Macs, `Dub-intel.zip` for Intel Macs. The
+release page walks through the one-time Open Anyway step macOS asks for, since
+the app isn't signed with a paid Apple developer certificate.
+
+The app bundles Python, yt-dlp, ffmpeg and Deno, so nothing else needs
+installing. It downloads newer yt-dlp versions by itself
+(see [updater.py](updater.py)), lives in a browser tab with no Dock icon, and
+quits a few minutes after the last tab closes.
+
+## Run from source
 
 1. Once, in Terminal:
 
    ```
-   gh repo clone Jasperpi/dub ~/Applications/dub && open ~/Applications/dub
+   git clone https://github.com/Jasperpi/dub.git ~/Applications/dub && open ~/Applications/dub
    ```
 
-   (No `gh`? `git clone https://github.com/Jasperpi/dub.git ~/Applications/dub`
-   works too and asks you to sign in to GitHub.)
-
-2. Double-click **Start Dub**. If macOS says it can't check the developer,
-   right-click it, choose Open, then Open again (needed only once).
+2. Double-click **Start Dub**.
 
 The first start installs yt-dlp, ffmpeg and Deno into `dub/.venv` (no Homebrew
-needed) and takes a minute or two. Later starts take a few seconds. Your
-browser opens to the form; close the Terminal window to stop Dub.
+needed) and takes a minute or two. Later starts take a few seconds and update
+yt-dlp. Close the Terminal window to stop Dub. To get changes:
+`git -C ~/Applications/dub pull`.
+
+## Releasing
+
+Push a version tag and GitHub Actions builds both apps on its Macs, launches
+each one, converts a SoundCloud track to check it, and publishes the release
+with the notes in [packaging/RELEASE_NOTES.md](packaging/RELEASE_NOTES.md):
+
+```
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+Also update `VERSION` in `server.py`. The build is defined in
+[packaging/Dub.spec](packaging/Dub.spec) and
+[.github/workflows/release.yml](.github/workflows/release.yml).
 
 ## Notes
 
-- To get changes to Dub itself: `git -C ~/Applications/dub pull`.
-- Each start updates yt-dlp. When YouTube changes something and a link stops
-  working, quit and start Dub again before anything else.
 - YouTube's audio is about 130 to 160 kbps (Opus), and SoundCloud's is about
   128 to 160 kbps. Going above that makes the file bigger, not better. The page
   tells you when you've picked more than the source has.
@@ -35,4 +56,5 @@ browser opens to the form; close the Terminal window to stop Dub.
 - Links to playlists or SoundCloud sets are refused; paste a single track.
 - A file with the same name gets ` (2)` added instead of being overwritten.
 - Settings: `DUB_DIR=/some/folder` changes where files go, `DUB_PORT=9000`
-  changes the port.
+  changes the first port tried.
+- For audio you own or have permission to keep.

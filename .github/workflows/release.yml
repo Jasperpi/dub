@@ -1,0 +1,102 @@
+# Builds Dub.app on GitHub's Macs (one for Apple silicon, one for Intel), checks
+# that it launches and converts a track, and publishes both as a GitHub Release.
+# Push a tag like v1.0.1 to release; run it by hand to build without releasing.
+name: Build Dub.app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: apple-silicon
+          - runner: macos-15-intel
+            arch: intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      DUB_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.0.0' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build
+        run: pyinstaller --noconfirm packaging/Dub.spec
+
+      - name: Inspect the bundle
+        run: |
+          set -euo pipefail
+          APP=dist/Dub.app
+          plutil -p "$APP/Contents/Info.plist" | grep -E 'LSUIElement|ShortVersion|Identifier'
+          file "$APP/Contents/MacOS/Dub"
+          "$(find "$APP" -name 'ffmpeg*' -type f | head -1)" -hide_banner -version | head -1
+          "$(find "$APP" -name deno -type f | head -1)" --version | head -1
+          codesign --verify --deep --strict "$APP" && echo "signature: ok (ad hoc)"
+          du -sh "$APP"
+
+      - name: Launch it the way a person would, and convert a track
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          open --env DUB_DIR="$OUT" dist/Dub.app
+          for i in $(seq 1 60); do curl -sf localhost:8765/api/ping && break; sleep 1; done; echo
+          # Opening the app again must not start a second server.
+          open --env DUB_DIR="$OUT" dist/Dub.app; sleep 5
+          test "$(pgrep -f 'Dub.app/Contents/MacOS/Dub --serve' | wc -l | tr -d ' ')" = 1
+
+          post() { curl -sf -X POST -H 'Content-Type: application/json' -d "$2" "localhost:8765/api/$1"; }
+          echo "YouTube probe (GitHub's machines are often blocked by YouTube, so this may fail):"
+          post probe '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}' || echo "  (blocked or failed; not fatal)"
+          echo
+          ID=$(post jobs '{"url":"https://soundcloud.com/forss/flickermood","format":"mp3","kbps":192}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          for i in $(seq 1 90); do
+            JOB=$(curl -sf "localhost:8765/api/jobs/$ID")
+            case "$JOB" in *'"done"'*|*'"error"'*) break;; esac; sleep 2
+          done
+          echo "$JOB"
+          echo "$JOB" | grep -q '"done"'
+          FF="$(find dist/Dub.app -name 'ffmpeg*' -type f | head -1)"
+          "$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 | grep -E 'Audio|title|artist'
+          "$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 | grep -q '192 kb/s'
+          post quit '{}' || true
+          echo "--- ~/Library/Logs/Dub.log"; cat ~/Library/Logs/Dub.log
+
+      - name: Zip
+        run: ditto -c -k --keepParent dist/Dub.app "Dub-${{ matrix.arch }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dub-${{ matrix.arch }}
+          path: Dub-${{ matrix.arch }}.zip
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" zips/*.zip \
+            --title "Dub ${GITHUB_REF_NAME#v}" \
+            --notes-file packaging/RELEASE_NOTES.md

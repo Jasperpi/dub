@@ -359,6 +359,7 @@ td.k { white-space: nowrap; }
     <div class="meter" id="meter" hidden><div class="bar"><div class="fill" id="fill"></div></div></div>
     <p class="made" id="made" hidden></p>
 
+    <p class="fine" id="appNote" hidden>Dub quits by itself a few minutes after you close this tab. <button type="button" class="textual" id="quit">Quit now</button></p>
     <p class="fine">Form D-1. Runs only on this computer, and nothing is uploaded anywhere. YouTube's own audio tops out around 130 to 160 kbps, so higher settings make a bigger file, not a better one. For audio you own or have permission to keep.</p>
   </form>
 
@@ -585,10 +586,19 @@ function renderCopies() {
 }
 
 $("url").addEventListener("input", onLinkChange);
+$("quit").addEventListener("click", async () => {
+  await fetch("/api/quit", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+  document.body.innerHTML = '<main><h1>Dub order</h1><p class="intro">Dub has quit. Open the app again to make another file.</p></main>';
+});
 form.addEventListener("change", (e) => { if (e.target.name === "format" || e.target.name === "kbps") { clearDone(); renderRate(); } });
 
 fetch("/api/ping").then((r) => r.json()).then((p) => {
   state.platform = p.platform;
+  if (p.app) {
+    $("appNote").hidden = false;
+    // The app quits when no page has checked in for a few minutes.
+    setInterval(() => fetch("/api/ping").catch(() => {}), 20000);
+  }
   const home = p.home.replace(/\\/g, "/"), out = p.out.replace(/\\/g, "/");
   $("dest").textContent = out.startsWith(home) ? "~" + out.slice(home.length) : out;
   renderCopies();
