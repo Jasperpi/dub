@@ -24,6 +24,26 @@ installing. It opens in its own window with a Dock icon, plays finished
 files, lets you pick the folder files go to, and downloads newer yt-dlp
 versions by itself (see [updater.py](updater.py)).
 
+## Use it inside Logic (and other DAWs)
+
+The Dub plug-in brings the same thing into Logic Pro, GarageBand, Ableton
+Live, FL Studio, Reaper, Bitwig and the rest: search YouTube or SoundCloud or
+paste a link, pick MP3 or WAV, then drag the finished file onto a track, or
+let Dub put it into the open Logic project. **Dub Mini** does the same in a
+small window that floats beside Final Cut, Premiere, Resolve or Pro Tools.
+With the Dub app installed, paste this into Terminal:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install-plugin.sh | bash
+```
+
+Then in Logic: new Software Instrument track > Instrument slot > AU
+Instruments > Jasper Meller > **Dub**. The full guide, and how to build it, is
+in [plugin/README.md](plugin/README.md).
+
+The app's own page can search too now: type words instead of a link and pick
+YouTube or SoundCloud.
+
 ## Run from source
 
 1. Once, in Terminal:
@@ -61,6 +81,9 @@ Also update `VERSION` in `server.py`. The build is defined in
 - WAV has no bitrate setting: it's uncompressed, about 10 MB a minute.
 - Links to playlists or SoundCloud sets are refused; paste a single track.
 - A file with the same name gets ` (2)` added instead of being overwritten.
+- The plug-in talks to the app over `127.0.0.1` (`/api/search`, `/api/jobs`
+  with `dir` and `rate`, `/api/logic`); nothing leaves the Mac except the
+  downloads themselves.
 - Settings: `DUB_DIR=/some/folder` changes where files go, `DUB_PORT=9000`
   changes the first port tried.
 - For audio you own or have permission to keep.
