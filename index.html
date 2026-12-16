@@ -1,0 +1,603 @@
+<!--
+Dub, a personal tool: YouTube or SoundCloud link in, MP3 or WAV out, into ~/Downloads.
+Thesis: the page is a dub order, the carbonless job ticket a tape-duplication house
+  filled in for every transfer; each conversion is one ticket, typed in and stamped done.
+Palette:
+  canary  #F6ECB0  the yellow second sheet of a carbonless form set
+  ink     #233F8C  the single spot blue business forms were printed in
+  ribbon  #2B2724  typewriter ribbon, for everything you type or the machine fills in
+  red     #A8282C  numbering-machine red, also the rubber stamp
+Type:
+  Sofia Sans Condensed, printed form furniture: condensed grotesque is what job
+    tickets and invoices were set in, and it fits many labelled boxes in a row.
+  Courier Prime, the typed entries: the values on a real ticket were typewritten, so
+    mono appears only where something is typed in.
+Signature: the red "Done" stamp landing on the ticket when the file is in Downloads.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dub order</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Sofia+Sans+Condensed:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --canary: #F6ECB0;          /* carbonless second sheet */
+  --canary-deep: #EFE19A;     /* same sheet, where a box is shaded for office use */
+  --ink: #233F8C;             /* form printer's spot blue */
+  --ink-soft: #5D70A8;        /* the same blue, screened back for faint rules */
+  --ribbon: #2B2724;          /* typewriter ribbon */
+  --red: #A8282C;             /* numbering machine and stamp pad */
+  --printed: "Sofia Sans Condensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
+  --typed: "Courier Prime", "Courier New", Courier, monospace;
+  --rule: 1.5px solid var(--ink);
+}
+* { box-sizing: border-box; }
+html { background: var(--canary); color: var(--ink); }
+body {
+  margin: 0;
+  font-family: var(--printed);
+  font-size: 17px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 860px;
+  margin: 0 0 0 clamp(14px, 7vw, 112px);
+  padding: clamp(22px, 5vw, 56px) clamp(14px, 3vw, 24px) 64px 0;
+}
+:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+/* header: form title, printed line, numbering machine */
+.head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 24px;
+  align-items: end;
+  padding-bottom: 14px;
+  border-bottom: 4px solid var(--ink);
+}
+h1 {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(46px, 9vw, 78px);
+  line-height: .9;
+  letter-spacing: -.01em;
+}
+.head .intro { grid-column: 1; margin: 8px 0 0; max-width: 34em; }
+.no {
+  grid-column: 2; grid-row: 1 / span 2;
+  align-self: start;
+  text-align: right;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: .06em;
+}
+.no b {
+  display: block;
+  font-family: var(--typed);
+  font-weight: 700;
+  font-size: 34px;
+  letter-spacing: .04em;
+  color: var(--red);
+  line-height: 1;
+  margin-top: 2px;
+}
+.no .date { display: block; margin-top: 10px; font-family: var(--typed); font-weight: 400; font-size: 15px; letter-spacing: 0; color: var(--ribbon); }
+
+/* the ticket: a grid of labelled boxes sharing their rules */
+form { position: relative; margin-top: 22px; }
+.ticket {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-top: var(--rule);
+  border-left: var(--rule);
+}
+.box {
+  position: relative;
+  border-right: var(--rule);
+  border-bottom: var(--rule);
+  padding: 7px 12px 11px;
+  min-height: 74px;
+  min-width: 0;
+}
+.s6 { grid-column: span 6; } .s4 { grid-column: span 4; } .s3 { grid-column: span 3; }
+.s2 { grid-column: span 2; } .s1 { grid-column: span 1; }
+.office { background: var(--canary-deep); }
+.lbl, legend.lbl {
+  display: block;
+  padding: 0;
+  margin: 0 0 6px;
+  font-family: var(--printed);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend.lbl { float: left; width: 100%; }
+legend.lbl + * { clear: both; }
+.paper { position: relative; }
+.typed, input.typed {
+  font-family: var(--typed);
+  font-size: 17px;
+  color: var(--ribbon);
+  overflow-wrap: anywhere;
+}
+.blank { color: var(--ink-soft); }
+input.typed {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px dotted var(--ink-soft);
+  background: transparent;
+  padding: 4px 0 5px;
+  font-size: 18px;
+  border-radius: 0;
+}
+input.typed::placeholder { color: var(--ink-soft); opacity: 1; }
+input.typed:focus { outline: none; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }
+input.typed:focus-visible { outline: none; }
+.err { margin: 8px 0 0; font-family: var(--typed); font-size: 15px; color: var(--red); }
+.err:empty { display: none; }
+
+/* printed check boxes; the X is typed in */
+.checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.check { position: relative; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 600; font-size: 17px; }
+.check input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.check .sq {
+  width: 21px; height: 21px;
+  border: 1.5px solid var(--ink);
+  display: grid; place-items: center;
+  font-family: var(--typed); font-weight: 700; font-size: 20px; line-height: 1;
+  color: var(--ribbon);
+  background: var(--canary);
+}
+.check input:checked + .sq::after { content: "X"; transform: translate(.5px, 1px); }
+.check input:focus-visible + .sq { outline: 2px solid var(--red); outline-offset: 2px; }
+.check:hover .sq { background: #fff8d2; }
+.readonly .check { cursor: default; }
+.readonly .check:hover .sq { background: var(--canary); }
+fieldset:disabled .check { cursor: not-allowed; }
+fieldset:disabled .check:hover .sq { background: var(--canary); }
+
+/* bitrate: a row of numbered boxes, the way a form offers fixed choices */
+.rates { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1.5px solid var(--ink); margin-top: 2px; }
+.rate { position: relative; cursor: pointer; }
+.rate input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.rate span {
+  display: block;
+  border: 1.5px solid var(--ink); border-left: 0;
+  padding: 9px 0 8px;
+  text-align: center;
+  font-family: var(--typed);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ribbon);
+}
+.rate:hover span { background: #fff8d2; }
+.rate input:checked + span { background: var(--ink); color: var(--canary); font-weight: 700; }
+.rate input:focus-visible + span { outline: 2px solid var(--red); outline-offset: -5px; }
+fieldset:disabled .rates { opacity: .38; }
+fieldset:disabled .rate { cursor: not-allowed; }
+fieldset:disabled .rate:hover span { background: transparent; }
+.note { margin: 9px 0 0; font-size: 15.5px; max-width: 44em; }
+.note:empty { display: none; }
+
+/* the action strip under the ticket */
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 22px; }
+button {
+  font: 800 20px/1 var(--printed);
+  letter-spacing: .01em;
+  color: var(--canary);
+  background: var(--ink);
+  border: 0;
+  padding: 15px 26px 14px;
+  cursor: pointer;
+  border-radius: 0;
+}
+button:hover { background: #1A3175; }
+button:disabled { background: var(--ink-soft); cursor: progress; }
+button.textual {
+  font: 700 16px/1.2 var(--typed);
+  color: var(--ink);
+  background: none;
+  padding: 2px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.textual:hover { background: none; color: var(--red); }
+.status { margin: 0; font-family: var(--typed); font-size: 16px; color: var(--ribbon); }
+
+.meter { margin-top: 18px; }
+.meter[hidden] { display: none; }
+.bar { height: 22px; border: 1.5px solid var(--ink); background: var(--canary); overflow: hidden; }
+.fill {
+  height: 100%;
+  width: 0%;
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 2px, transparent 2px 7px);
+  border-right: 1.5px solid var(--ink);
+  transition: width .35s ease;
+}
+.fill.busy { width: 100% !important; border-right: 0; animation: crawl 1s linear infinite; background-size: 19.8px 19.8px; }
+@keyframes crawl { to { background-position: 19.8px 0; } }
+
+/* the stamp */
+.stamp {
+  position: absolute;
+  right: clamp(10px, 5vw, 48px);
+  bottom: -34px;
+  z-index: 2;
+  pointer-events: none;
+  color: var(--red);
+  border: 4px double var(--red);
+  padding: 4px 18px 8px;
+  text-align: center;
+  transform: rotate(-9deg);
+  mix-blend-mode: multiply;
+  opacity: .88;
+}
+.stamp[hidden] { display: none; }
+.stamp strong { display: block; font: 800 58px/1 var(--printed); letter-spacing: .02em; }
+.stamp small { display: block; font: 600 13px/1.2 var(--printed); letter-spacing: .12em; text-transform: uppercase; }
+.stamp.land { animation: land .32s cubic-bezier(.2, .9, .3, 1.25) both; }
+@keyframes land {
+  from { transform: rotate(-14deg) scale(1.9); opacity: 0; }
+  to { transform: rotate(-9deg) scale(1); opacity: .88; }
+}
+.made { margin: 14px 0 0; font-family: var(--typed); font-size: 16px; color: var(--ribbon); }
+.made[hidden] { display: none; }
+
+.fine { margin: 26px 0 0; font-size: 13.5px; color: var(--ink); max-width: 52em; }
+
+/* perforation and the copies kept below it */
+.perf { margin: 46px 0 0; border-top: 2px dashed var(--ink-soft); }
+.copies h2 { margin: 18px 0 8px; font-weight: 800; font-size: 28px; line-height: 1.1; }
+.copies .empty { margin: 0; font-family: var(--typed); font-size: 15.5px; color: var(--ribbon); }
+table { width: 100%; border-collapse: collapse; font-size: 16px; }
+th {
+  text-align: left; font-weight: 600; font-size: 12.5px; letter-spacing: .09em; text-transform: uppercase;
+  border-bottom: var(--rule); padding: 6px 10px 6px 0;
+}
+td {
+  font-family: var(--typed); color: var(--ribbon);
+  border-bottom: 1px solid var(--ink-soft);
+  padding: 9px 10px 9px 0;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+td.n { color: var(--red); font-weight: 700; width: 4.5em; }
+td.t { overflow-wrap: anywhere; }
+td.r { text-align: right; white-space: nowrap; padding-right: 0; }
+td.k { white-space: nowrap; }
+
+@media (max-width: 640px) {
+  main { margin-left: 14px; }
+  .ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .s6, .s4, .s3 { grid-column: span 2; }
+  .s2 { grid-column: span 2; }
+  .s1, .s2.pair { grid-column: span 1; }
+  .rates { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rate:nth-child(n+5) span { border-top: 0; }
+  .rate:nth-child(5) span { border-left: 0; }
+  .stamp { bottom: -40px; }
+  .stamp strong { font-size: 44px; }
+  table .k, th.k { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamp.land, .fill.busy { animation: none; }
+  .fill { transition: none; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="head">
+    <h1>Dub order</h1>
+    <p class="intro">Paste a YouTube or SoundCloud link, pick the format and the bitrate, and the file lands in your Downloads folder.</p>
+    <p class="no">No.<b id="orderNo">0001</b><span class="date" id="today"></span></p>
+  </header>
+
+  <form id="order" novalidate>
+    <div class="paper">
+    <div class="ticket">
+      <div class="box s6">
+        <label class="lbl" for="url">Source link</label>
+        <input id="url" class="typed" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://www.youtube.com/watch?v=..." aria-describedby="urlErr">
+        <p class="err" id="urlErr" role="alert"></p>
+      </div>
+
+      <div class="box s3"><span class="lbl">Title</span><span class="typed blank" id="title">to be filled in</span></div>
+      <div class="box s2 pair"><span class="lbl">By</span><span class="typed blank" id="by">&nbsp;</span></div>
+      <div class="box s1"><span class="lbl">Length</span><span class="typed blank" id="length">&nbsp;</span></div>
+
+      <fieldset class="box s2 office readonly" aria-describedby="fromNote">
+        <legend class="lbl">Comes from</legend>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="fromYT" tabindex="-1" onclick="return false"><span class="sq"></span>YouTube</label>
+          <label class="check"><input type="checkbox" id="fromSC" tabindex="-1" onclick="return false"><span class="sq"></span>SoundCloud</label>
+        </div>
+        <span id="fromNote" hidden>Checked for you from the link.</span>
+      </fieldset>
+      <fieldset class="box s2">
+        <legend class="lbl">Format</legend>
+        <div class="checks">
+          <label class="check"><input type="radio" name="format" value="mp3" checked><span class="sq"></span>MP3</label>
+          <label class="check"><input type="radio" name="format" value="wav"><span class="sq"></span>WAV</label>
+        </div>
+      </fieldset>
+      <div class="box s2 office"><span class="lbl">Source quality</span><span class="typed blank" id="abr">&nbsp;</span></div>
+
+      <fieldset class="box s6" id="rateSet">
+        <legend class="lbl">Bitrate, kbps</legend>
+        <div class="rates">
+          <label class="rate"><input type="radio" name="kbps" value="64"><span>64</span></label>
+          <label class="rate"><input type="radio" name="kbps" value="96"><span>96</span></label>
+          <label class="rate"><input type="radio" name="kbps" value="128"><span>128</span></label>
+          <label class="rate"><input type="radio" name="kbps" value="160"><span>160</span></label>
+          <label class="rate"><input type="radio" name="kbps" value="192" checked><span>192</span></label>
+          <label class="rate"><input type="radio" name="kbps" value="256"><span>256</span></label>
+          <label class="rate"><input type="radio" name="kbps" value="320"><span>320</span></label>
+        </div>
+        <p class="note" id="rateNote"></p>
+      </fieldset>
+
+      <div class="box s2"><span class="lbl">Estimated size</span><span class="typed blank" id="size">&nbsp;</span></div>
+      <div class="box s4"><span class="lbl">Deliver to</span><span class="typed" id="dest">~/Downloads</span></div>
+    </div>
+    <div class="stamp" id="stamp" hidden aria-hidden="true"><strong>Done</strong><small>in Downloads</small></div>
+    </div>
+
+    <div class="act">
+      <button type="submit" id="go">Make the file</button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="meter" id="meter" hidden><div class="bar"><div class="fill" id="fill"></div></div></div>
+    <p class="made" id="made" hidden></p>
+
+    <p class="fine">Form D-1. Runs only on this computer, and nothing is uploaded anywhere. YouTube's own audio tops out around 130 to 160 kbps, so higher settings make a bigger file, not a better one. For audio you own or have permission to keep.</p>
+  </form>
+
+  <div class="perf" aria-hidden="true"></div>
+  <section class="copies" aria-labelledby="copiesH">
+    <h2 id="copiesH">Your copies</h2>
+    <p class="empty" id="empty">Nothing made yet. Finished files are listed here.</p>
+    <table id="log" hidden>
+      <thead><tr><th>No.</th><th>Title</th><th class="k">Format</th><th>Size</th><th><span hidden>File</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $("order");
+const state = { info: null, probing: null, platform: "darwin", running: false, done: false };
+const store = {
+  get no() { return Number(localStorage.getItem("dub.no") || 1); },
+  set no(v) { localStorage.setItem("dub.no", String(v)); },
+  get copies() { try { return JSON.parse(localStorage.getItem("dub.copies") || "[]"); } catch { return []; } },
+  set copies(v) { localStorage.setItem("dub.copies", JSON.stringify(v.slice(0, 40))); },
+};
+
+const pad = (n) => String(n).padStart(4, "0");
+const isLink = (s) => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|soundcloud\.com)\//i.test(s.trim());
+const sourceOf = (s) => /soundcloud/i.test(s) ? "SoundCloud" : /youtu/i.test(s) ? "YouTube" : null;
+const fmt = () => form.format.value;
+const kbps = () => Number(form.kbps.value);
+
+function clock(sec) {
+  if (!sec && sec !== 0) return "";
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+}
+function megabytes(bytes) {
+  const mb = bytes / 1e6;
+  return mb < 10 ? mb.toFixed(1) + " MB" : Math.round(mb) + " MB";
+}
+function setTyped(el, text, blankText = " ") {
+  el.textContent = text || blankText;
+  el.classList.toggle("blank", !text);
+}
+
+function renderNo() { $("orderNo").textContent = pad(store.no); }
+$("today").textContent = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+function renderFacts() {
+  const i = state.info;
+  setTyped($("title"), i && i.title, "to be filled in");
+  setTyped($("by"), i && i.by);
+  setTyped($("length"), i && clock(i.duration));
+  const src = (i && i.source) || sourceOf($("url").value);
+  $("fromYT").checked = src === "YouTube";
+  $("fromSC").checked = src === "SoundCloud";
+  setTyped($("abr"), i && i.abr ? `about ${i.abr} kbps${codecName(i.acodec)}` : "");
+  renderRate();
+}
+
+function codecName(c) {
+  if (!c) return "";
+  const n = { opus: "Opus", mp4a: "AAC", mp3: "MP3", vorbis: "Vorbis", aac: "AAC" }[c.split(".")[0].toLowerCase()];
+  return n ? ", " + n : "";
+}
+
+function renderRate() {
+  const i = state.info, wav = fmt() === "wav";
+  $("rateSet").disabled = wav;
+  const note = $("rateNote");
+  if (wav) {
+    note.textContent = "WAV is uncompressed, so there is no bitrate to pick: about 1,411 kbps, roughly 10 MB a minute.";
+  } else if (i && i.abr && kbps() > i.abr + 8) {
+    note.textContent = `The source is about ${i.abr} kbps. ${kbps()} will play the same and take more space.`;
+  } else {
+    note.textContent = "";
+  }
+  if (i && i.duration) {
+    const rate = wav ? (i.source === "YouTube" ? 48000 : 44100) * 4 : kbps() * 125;
+    setTyped($("size"), "about " + megabytes(rate * i.duration));
+  } else {
+    setTyped($("size"), "");
+  }
+}
+
+let probeTimer;
+function onLinkChange() {
+  clearTimeout(probeTimer);
+  $("urlErr").textContent = "";
+  const url = $("url").value.trim();
+  state.info = null;
+  clearDone();
+  renderFacts();
+  if (!url) return;
+  if (!isLink(url)) {
+    probeTimer = setTimeout(() => { $("urlErr").textContent = "That doesn't look like a YouTube or SoundCloud link."; }, 900);
+    return;
+  }
+  probeTimer = setTimeout(() => probe(url), 350);
+}
+
+async function probe(url) {
+  setTyped($("title"), "reading the link...");
+  const mine = state.probing = url;
+  try {
+    const r = await fetch("/api/probe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+    const body = await r.json();
+    if (state.probing !== mine) return;
+    if (!r.ok) throw new Error(body.error);
+    state.info = body;
+    renderFacts();
+  } catch (e) {
+    if (state.probing !== mine) return;
+    state.info = null;
+    renderFacts();
+    $("urlErr").textContent = e.message || "Couldn't read that link.";
+  }
+}
+
+function clearDone() {
+  if (!state.done) return;
+  state.done = false;
+  $("stamp").hidden = true;
+  $("stamp").classList.remove("land");
+  $("made").hidden = true;
+  $("meter").hidden = true;
+  $("status").textContent = "";
+  $("go").textContent = "Make the file";
+  renderNo();
+}
+
+function revealLabel() {
+  return state.platform === "darwin" ? "Show in Finder" : state.platform === "win32" ? "Show in Explorer" : "Open the folder";
+}
+async function reveal(path) {
+  const r = await fetch("/api/reveal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+  if (!r.ok) { const b = await r.json().catch(() => ({})); alert(b.error || "Couldn't find that file."); }
+}
+
+form.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (state.running) return;
+  if (state.done) { clearDone(); $("url").value = ""; onLinkChange(); $("url").focus(); return; }
+  const url = $("url").value.trim();
+  if (!isLink(url)) { $("urlErr").textContent = "Paste a YouTube or SoundCloud link first."; $("url").focus(); return; }
+
+  const no = store.no, f = fmt(), k = kbps();
+  state.running = true;
+  $("go").disabled = true;
+  $("go").textContent = "Working";
+  $("meter").hidden = false;
+  $("fill").className = "fill";
+  $("fill").style.width = "0%";
+  $("status").textContent = "Starting";
+
+  try {
+    const r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, format: f, kbps: k }) });
+    const { id, error } = await r.json();
+    if (!r.ok) throw new Error(error);
+    let job;
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 500));
+      job = await (await fetch("/api/jobs/" + id)).json();
+      if (job.state === "downloading") {
+        $("fill").className = "fill";
+        $("fill").style.width = (job.percent || 0) + "%";
+        $("status").textContent = `Downloading${job.percent != null ? ", " + job.percent + "%" : ""}`;
+      } else if (job.state === "converting") {
+        $("fill").className = "fill busy";
+        $("status").textContent = f === "wav" ? "Converting to WAV" : `Converting to MP3 at ${k} kbps`;
+      } else if (job.state === "done" || job.state === "error") break;
+    }
+    if (job.state === "error") throw new Error(job.error);
+
+    $("fill").className = "fill";
+    $("fill").style.width = "100%";
+    $("status").textContent = `${megabytes(job.size)}, ${f === "wav" ? "WAV" : "MP3 at " + k + " kbps"}`;
+    const made = $("made");
+    made.textContent = job.filename + "  ";
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "textual"; b.textContent = revealLabel();
+    b.onclick = () => reveal(job.path);
+    made.append(b);
+    made.hidden = false;
+    const s = $("stamp");
+    s.hidden = false; s.classList.remove("land"); void s.offsetWidth; s.classList.add("land");
+    state.done = true;
+    $("go").textContent = "Start a new order";
+
+    store.copies = [{ no, title: (state.info && state.info.title) || job.filename, format: f, kbps: k, size: job.size, path: job.path, filename: job.filename }, ...store.copies];
+    store.no = no + 1;
+    renderCopies();
+  } catch (e) {
+    $("meter").hidden = true;
+    $("status").textContent = "";
+    $("urlErr").textContent = e.message || "That didn't work.";
+    $("go").textContent = "Make the file";
+  } finally {
+    state.running = false;
+    $("go").disabled = false;
+  }
+});
+
+function renderCopies() {
+  const rows = store.copies, tbody = $("log").tBodies[0];
+  $("empty").hidden = rows.length > 0;
+  $("log").hidden = rows.length === 0;
+  tbody.replaceChildren(...rows.map((c) => {
+    const tr = document.createElement("tr");
+    const td = (cls, text) => { const d = document.createElement("td"); d.className = cls; d.textContent = text; tr.append(d); return d; };
+    td("n", pad(c.no));
+    td("t", c.title);
+    td("k", c.format === "wav" ? "WAV" : `MP3 ${c.kbps}`);
+    td("k", megabytes(c.size));
+    const cell = td("r", "");
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "textual"; b.textContent = revealLabel();
+    b.setAttribute("aria-label", `${revealLabel()}: ${c.filename}`);
+    b.onclick = () => reveal(c.path);
+    cell.append(b);
+    return tr;
+  }));
+}
+
+$("url").addEventListener("input", onLinkChange);
+form.addEventListener("change", (e) => { if (e.target.name === "format" || e.target.name === "kbps") { clearDone(); renderRate(); } });
+
+fetch("/api/ping").then((r) => r.json()).then((p) => {
+  state.platform = p.platform;
+  const home = p.home.replace(/\\/g, "/"), out = p.out.replace(/\\/g, "/");
+  $("dest").textContent = out.startsWith(home) ? "~" + out.slice(home.length) : out;
+  renderCopies();
+}).catch(() => {
+  $("status").textContent = "The Dub server isn't running. Start it with the launcher, then reload.";
+});
+renderNo();
+renderFacts();
+renderCopies();
+</script>
+</body>
+</html>
