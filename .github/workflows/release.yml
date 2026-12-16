@@ -60,7 +60,7 @@ jobs:
 
           post() { curl -sf -X POST -H 'Content-Type: application/json' -d "$2" "localhost:8765/api/$1"; }
           echo "YouTube probe (GitHub's machines are often blocked by YouTube, so this may fail):"
-          post probe '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}' || echo "  (blocked or failed; not fatal)"
+          curl -s -X POST -H 'Content-Type: application/json' -d '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}' localhost:8765/api/probe || true
           echo
           ID=$(post jobs '{"url":"https://soundcloud.com/forss/flickermood","format":"mp3","kbps":192}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
           for i in $(seq 1 90); do
@@ -70,8 +70,10 @@ jobs:
           echo "$JOB"
           echo "$JOB" | grep -q '"done"'
           FF="$(find dist/Dub.app -path '*/bin/ffmpeg*' -type f | head -1)"
-          "$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 | grep -E 'Audio|title|artist'
-          "$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 | grep -q '192 kb/s'
+          # ffmpeg -i with no output file always exits 1, so keep its text and check that.
+          INFO="$("$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 || true)"
+          echo "$INFO" | grep -E 'Audio|title|artist'
+          echo "$INFO" | grep -q '192 kb/s'
           post quit '{}' || true
           echo "--- ~/Library/Logs/Dub.log"; cat ~/Library/Logs/Dub.log
 
