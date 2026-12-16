@@ -1,5 +1,6 @@
 # Builds Dub.app on GitHub's Macs (one for Apple silicon, one for Intel), checks
-# that it launches and converts a track, and publishes both as a GitHub Release.
+# that it launches and converts a track, builds the plug-in (plugin.yml), and
+# publishes all of it as a GitHub Release.
 # Push a tag like v1.0.1 to release; run it by hand to build without releasing.
 name: Build Dub.app
 
@@ -104,8 +105,11 @@ jobs:
           name: Dub-${{ matrix.arch }}
           path: Dub-${{ matrix.arch }}.zip
 
+  plugin:
+    uses: ./.github/workflows/plugin.yml
+
   release:
-    needs: build
+    needs: [build, plugin]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

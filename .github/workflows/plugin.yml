@@ -1,0 +1,116 @@
+# Builds the Dub plug-ins (AU, VST3, CLAP) and Dub Mini on GitHub's Macs as
+# universal binaries, checks them with Apple's auval and with pluginval, runs
+# the plug-in's client against a real Dub, and uploads Dub-Plugin-mac.zip.
+# The release workflow calls this one, so tagged releases ship the plug-in.
+name: Build the Dub plug-in
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "plugin/**"
+      - "server.py"
+      - "install-plugin.sh"
+      - ".github/workflows/plugin.yml"
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  plugin:
+    runs-on: macos-15
+    env:
+      BUILD: ${{ github.workspace }}/plugin/build
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure (universal: Apple silicon and Intel)
+        run: |
+          cmake -S plugin -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build "$BUILD" --config Release -j "$(sysctl -n hw.ncpu)"
+
+      - name: Collect and sign (ad hoc)
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/Dub Plug-in"; mkdir -p "$OUT"
+          find "$BUILD" -maxdepth 4 -path '*_artefacts/Release/*' \
+            \( -name '*.component' -o -name '*.vst3' -o -name '*.clap' -o -name '*.app' \) -print0 |
+          while IFS= read -r -d '' bundle; do
+            codesign --force --deep --sign - "$bundle"
+            ditto "$bundle" "$OUT/$(basename "$bundle")"
+            echo "$(basename "$bundle"): $(lipo -archs "$(find "$bundle/Contents/MacOS" -type f | head -1)")"
+          done
+          cp install-plugin.sh "$OUT/Install.command"
+          chmod +x "$OUT/Install.command"
+          ls -la "$OUT"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+
+      - name: Install where hosts look, and validate the AUs with auval
+        run: |
+          set -euo pipefail
+          mkdir -p ~/Library/Audio/Plug-Ins/{Components,VST3,CLAP}
+          ditto "$OUT/Dub.component" ~/Library/Audio/Plug-Ins/Components/Dub.component
+          ditto "$OUT/Dub FX.component" "$HOME/Library/Audio/Plug-Ins/Components/Dub FX.component"
+          ditto "$OUT/Dub.vst3" ~/Library/Audio/Plug-Ins/VST3/Dub.vst3
+          ditto "$OUT/Dub FX.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/Dub FX.vst3"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a | grep -i jmlr
+          auval -strict -v aumu Dubi Jmlr
+          auval -strict -v aufx Dubx Jmlr
+
+      - name: pluginval (VST3 and AU, with the editor open)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          PV=pluginval.app/Contents/MacOS/pluginval
+          for p in ~/Library/Audio/Plug-Ins/VST3/Dub.vst3 "$HOME/Library/Audio/Plug-Ins/VST3/Dub FX.vst3" \
+                   ~/Library/Audio/Plug-Ins/Components/Dub.component; do
+            echo "::group::pluginval $p"
+            "$PV" --strictness-level 7 --timeout-ms 120000 --validate "$p"
+            echo "::endgroup::"
+          done
+
+      - name: Talk to a real Dub the way the plug-in does
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install -q -r requirements.txt
+          OUTDIR="$RUNNER_TEMP/made"; mkdir -p "$OUTDIR"
+          .venv/bin/python server.py --no-browser > "$RUNNER_TEMP/dub.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8765/api/ping >/dev/null && break; sleep 1; done
+          CHECK=$(find "$BUILD" -name dub_client_check -type f -perm -u+x | head -1)
+          "$CHECK" --search flickermood --job https://soundcloud.com/forss/flickermood "$OUTDIR"
+          afinfo "$OUTDIR"/*.wav | tee /dev/stderr | grep -q "48000 Hz"
+          echo "--- Dub's log"; cat "$RUNNER_TEMP/dub.log"
+
+      - name: A picture of Dub Mini, connected and with search results
+        run: |
+          set -euo pipefail
+          open "$OUT/Dub Mini.app"
+          sleep 8
+          osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "Dub Mini") to true' || true
+          sleep 2
+          screencapture -x "$RUNNER_TEMP/dub-mini.png" || true
+          pkill -f "Dub Mini" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dub-mini-screenshot
+          path: ${{ runner.temp }}/dub-mini.png
+          if-no-files-found: ignore
+
+      - name: Zip
+        run: |
+          cd "$RUNNER_TEMP"
+          ditto -c -k --keepParent "Dub Plug-in" "$GITHUB_WORKSPACE/Dub-Plugin-mac.zip"
+          du -h "$GITHUB_WORKSPACE/Dub-Plugin-mac.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dub-Plugin-mac
+          path: Dub-Plugin-mac.zip

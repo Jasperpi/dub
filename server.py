@@ -38,7 +38,10 @@ except Exception:  # a downloaded yt-dlp that won't import: use the bundled one
     YTDLP_SOURCE = None
     import yt_dlp
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
+# What the Dub plug-in (plugin/) checks for: 2 adds search, a folder per job,
+# a WAV sample rate and handing a file to Logic Pro.
+API = 2
 APP = updater.FROZEN
 WINDOWED = APP or "--window" in sys.argv
 if APP:
@@ -54,6 +57,8 @@ PORT = int(os.environ.get("DUB_PORT", "8765"))
 PORTS = range(PORT, PORT + 10)
 BITRATES = (64, 96, 128, 160, 192, 256, 320)
 FORMATS = ("mp3", "wav")
+RATES = (44100, 48000)  # optional WAV sample rates; None keeps the source's
+SEARCHES = {"youtube": "ytsearch", "soundcloud": "scsearch"}
 AUDIO = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
 HOSTS = {
     "youtube.com": "YouTube",
@@ -185,6 +190,58 @@ def probe(url: str) -> dict:
     }
 
 
+def thumb_of(entry: dict) -> str | None:
+    if entry.get("thumbnail"):
+        return entry["thumbnail"]
+    thumbs = [t for t in entry.get("thumbnails") or [] if t.get("url")]
+    # A small one is plenty for a results list.
+    thumbs.sort(key=lambda t: t.get("width") or t.get("preference") or 0)
+    for t in thumbs:
+        if (t.get("width") or 0) >= 120:
+            return t["url"]
+    return thumbs[-1]["url"] if thumbs else None
+
+
+def search(query: str, where: str, limit: int = 12) -> list[dict]:
+    """Search YouTube or SoundCloud. Flat, so it takes a second or two."""
+    opts = dict(BASE_OPTS, extract_flat="in_playlist")
+    opts.pop("noplaylist", None)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"{SEARCHES[where]}{limit}:{query}", download=False)
+    results = []
+    for e in info.get("entries") or []:
+        if not e:
+            continue
+        url = e.get("webpage_url") or e.get("url") or ""
+        if where == "youtube" and not url.startswith("http") and e.get("id"):
+            url = f"https://www.youtube.com/watch?v={e['id']}"
+        if not source_of(url):
+            continue  # a channel, a playlist or an API link
+        results.append({
+            "title": e.get("title") or url,
+            "by": e.get("uploader") or e.get("channel") or e.get("artist"),
+            "duration": e.get("duration"),
+            "url": url,
+            "thumb": thumb_of(e),
+            "source": source_of(url),
+        })
+    return results
+
+
+def out_dir_from(raw) -> Path:
+    """The folder a job asked for, or the app's own. Raises ValueError."""
+    if not raw:
+        return OUT_DIR
+    folder = Path(str(raw)).expanduser()
+    if not folder.is_absolute():
+        raise ValueError("The folder has to be a full path.")
+    if folder.exists() and not folder.is_dir():
+        raise ValueError("That isn't a folder.")
+    if not folder.exists() and not folder.parent.is_dir():
+        raise ValueError("That folder doesn't exist.")
+    return folder
+
+
 # ----------------------------------------------------------------- jobs
 
 JOBS: dict[str, dict] = {}
@@ -196,7 +253,8 @@ def update(job_id: str, **fields) -> None:
         JOBS[job_id].update(fields)
 
 
-def run_job(job_id: str, url: str, fmt: str, kbps: int, out_dir: Path) -> None:
+def run_job(job_id: str, url: str, fmt: str, kbps: int, out_dir: Path,
+            rate: int | None = None) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="dub-"))
 
     def on_download(d: dict) -> None:
@@ -232,6 +290,8 @@ def run_job(job_id: str, url: str, fmt: str, kbps: int, out_dir: Path) -> None:
         ]
     else:
         post.append({"key": "FFmpegMetadata", "add_metadata": True})
+        if rate:  # match the DAW session, so it doesn't play back at the wrong speed
+            opts["postprocessor_args"] = {"extractaudio": ["-ar", str(rate)]}
     opts["postprocessors"] = post
 
     try:
@@ -246,7 +306,7 @@ def run_job(job_id: str, url: str, fmt: str, kbps: int, out_dir: Path) -> None:
         final = unique_path(out_dir, made[0].name)
         shutil.move(str(made[0]), final)
         update(job_id, state="done", percent=100, path=str(final), filename=final.name,
-               size=final.stat().st_size)
+               size=final.stat().st_size, title=info.get("title"))
     except Exception as exc:  # report every failure to the page
         update(job_id, state="error", error=clean_error(exc))
     finally:
@@ -262,6 +322,72 @@ def reveal(path: str) -> None:
         subprocess.Popen(["explorer", f"/select,{path}"])
     else:
         subprocess.Popen(["xdg-open", str(Path(path).parent)])
+
+
+# Logic Pro has no scripting dictionary for importing audio, so Dub drives
+# its own menu: File > Import > Audio File, then types the path into the
+# Open panel. macOS asks once to let Dub control the computer (Privacy &
+# Security > Accessibility). Logic places the file on the selected track at
+# the playhead.
+LOGIC_IMPORT = r'''
+on run argv
+    set thePath to item 1 of argv
+    set theName to item 2 of argv
+    tell application id "com.apple.logic10" to activate
+    delay 0.5
+    tell application "System Events"
+        tell (first process whose bundle identifier is "com.apple.logic10")
+            set frontmost to true
+            set opened to false
+            try
+                set fileMenu to menu 1 of menu bar item 3 of menu bar 1
+                set importItem to (first menu item of fileMenu whose name starts with "Import")
+                click (first menu item of menu 1 of importItem whose name starts with "Audio File")
+                set opened to true
+            end try
+            if not opened then keystroke "i" using {command down, shift down}
+            delay 1
+            keystroke "g" using {command down, shift down}
+            delay 0.6
+            keystroke thePath
+            delay 0.4
+            keystroke return
+            delay 1
+            keystroke return
+        end tell
+    end tell
+end run
+'''
+
+
+def logic_running() -> bool:
+    if sys.platform != "darwin":
+        return False
+    r = subprocess.run(["pgrep", "-x", "Logic Pro"], capture_output=True)
+    if r.returncode == 0:
+        return True
+    return subprocess.run(["pgrep", "-x", "Logic Pro X"], capture_output=True).returncode == 0
+
+
+def import_into_logic(path: Path) -> str | None:
+    """Put a file into the open Logic project. Returns an error, or None."""
+    if sys.platform != "darwin":
+        return "Importing into Logic works only on a Mac."
+    if not logic_running():
+        return "Logic Pro isn't open."
+    r = subprocess.run(["osascript", "-", str(path), path.name], input=LOGIC_IMPORT,
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        err = r.stderr.strip()
+        print(f"Logic import failed: {err}", flush=True)
+        if "-1719" in err or "-25211" in err or "assistive" in err or "not allowed" in err:
+            return ("Let Dub control Logic: System Settings > Privacy & Security > "
+                    "Accessibility, turn on Dub, then try again.")
+        if "-1743" in err:
+            return ("Let Dub control System Events: System Settings > Privacy & Security > "
+                    "Automation, turn it on under Dub, then try again.")
+        return "Couldn't import into Logic. Drag the file in instead."
+    return None
 
 
 def can_choose_folder() -> bool:
@@ -369,7 +495,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/ping":
             self.send_json(200, {"dub": True, "out": str(OUT_DIR), "home": str(Path.home()),
                                  "platform": sys.platform, "app": APP, "window": WINDOWED,
-                                 "canChoose": can_choose_folder(), "version": VERSION,
+                                 "canChoose": can_choose_folder(), "version": VERSION, "api": API,
+                                 "formats": FORMATS, "bitrates": BITRATES, "rates": RATES,
                                  "ytdlp": yt_dlp.version.__version__})
         elif path.startswith("/api/jobs/"):
             with LOCK:
@@ -401,20 +528,46 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self.send_json(422, {"error": clean_error(exc)})
 
+        if path == "/api/search":
+            query = str(body.get("query") or "").strip()[:200]
+            where = str(body.get("source") or "youtube").lower()
+            if not query:
+                return self.send_json(400, {"error": "Type something to search for."})
+            if where not in SEARCHES:
+                return self.send_json(400, {"error": "Search YouTube or SoundCloud."})
+            try:
+                limit = min(max(int(body.get("limit") or 12), 1), 25)
+                return self.send_json(200, {"results": search(query, where, limit)})
+            except Exception as exc:
+                return self.send_json(422, {"error": clean_error(exc)})
+
         if path == "/api/jobs":
             fmt = str(body.get("format") or "mp3").lower()
-            kbps = int(body.get("kbps") or 192)
+            try:
+                kbps = int(body.get("kbps") or 192)
+                rate = int(body["rate"]) if body.get("rate") else None
+                out_dir = out_dir_from(body.get("dir"))
+            except ValueError as exc:
+                return self.send_json(400, {"error": str(exc) if "folder" in str(exc)
+                                            else "Pick a listed bitrate and sample rate."})
             if not source_of(url):
                 return self.send_json(400, {"error": "Paste a YouTube or SoundCloud link."})
-            if fmt not in FORMATS or kbps not in BITRATES:
+            if fmt not in FORMATS or kbps not in BITRATES or (rate and rate not in RATES):
                 return self.send_json(400, {"error": "Pick MP3 or WAV and a listed bitrate."})
             job_id = uuid.uuid4().hex[:12]
             with LOCK:
                 JOBS[job_id] = {"id": job_id, "state": "queued", "percent": 0,
-                                "format": fmt, "kbps": kbps}
-            threading.Thread(target=run_job, args=(job_id, url, fmt, kbps, OUT_DIR),
+                                "format": fmt, "kbps": kbps, "rate": rate, "url": url}
+            threading.Thread(target=run_job, args=(job_id, url, fmt, kbps, out_dir, rate),
                              daemon=True).start()
             return self.send_json(202, {"id": job_id})
+
+        if path == "/api/logic":
+            target = audio_file(str(body.get("path") or ""))
+            if not target:
+                return self.send_json(404, {"error": "That file has moved or been deleted."})
+            error = import_into_logic(target)
+            return self.send_json(409 if error else 200, {"error": error} if error else {"ok": True})
 
         if path == "/api/folder":
             if not can_choose_folder():
