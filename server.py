@@ -106,6 +106,9 @@ def source_of(url: str) -> str | None:
 
 def clean_error(exc: Exception) -> str:
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(exc))
+    if "not a bot" in text:
+        return ("YouTube is asking this network to prove it isn't a bot. "
+                "Try again in a while, or on a different Wi-Fi network.")
     text = re.sub(r"^(ERROR:\s*)?(\[[^\]]+\]\s*)?([\w-]+:\s*)?", "", text.strip())
     return text.split("\n")[0][:300] or "Something went wrong."
 
