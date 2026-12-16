@@ -87,7 +87,7 @@ jobs:
           afinfo "$OUTDIR"/*.wav | tee /dev/stderr | grep -q "48000 Hz"
           echo "--- Dub's log"; cat "$RUNNER_TEMP/dub.log"
 
-      - name: A picture of Dub Mini, connected and with search results
+      - name: A picture of Dub Mini, connected to Dub
         run: |
           set -euo pipefail
           open "$OUT/Dub Mini.app"

@@ -9,3 +9,15 @@ Or skip all that: paste this into Terminal and it installs and opens Dub for you
 ```
 curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install.sh | bash
 ```
+
+### New in 1.2: Dub inside Logic
+
+Search YouTube or SoundCloud right from Dub's page: type words instead of a link.
+
+And there's now a **Dub plug-in** for Logic Pro, GarageBand, Ableton Live, FL Studio, Reaper, Bitwig and more, plus **Dub Mini** for Final Cut, Premiere and Resolve. Search or paste a link, pick your settings, then drag the file onto a track, or let Dub put it into Logic. Install it (with Dub already installed) by pasting this into Terminal:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install-plugin.sh | bash
+```
+
+Or download **Dub-Plugin-mac.zip** below and double-click **Install.command**. In Logic: new Software Instrument track, Instrument slot, AU Instruments > Jasper Meller > **Dub**. [The full guide](https://github.com/Jasperpi/dub/blob/main/plugin/README.md).

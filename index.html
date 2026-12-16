@@ -144,6 +144,23 @@ input.typed:focus-visible { outline: none; }
 .err { margin: 8px 0 0; font-family: var(--typed); font-size: 15px; color: var(--red); }
 .err:empty { display: none; }
 
+/* looking a track up: two printed choices, then the hits typed under the line */
+.finder { margin-top: 10px; }
+.finder[hidden] { display: none; }
+.finder .lookup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; font-size: 15.5px; }
+.hits { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--ink-soft); }
+.hits:empty { display: none; }
+.hits li { border-bottom: 1px solid var(--ink-soft); }
+.hits button {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px;
+  width: 100%; padding: 8px 4px 7px; text-align: left;
+  background: none; color: var(--ribbon); font: 400 16px/1.25 var(--typed);
+}
+.hits button:hover, .hits button:focus-visible { background: #fff8d2; color: var(--ribbon); }
+.hits .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hits .d { font-variant-numeric: tabular-nums; }
+.hits .b { grid-column: 1 / -1; font: 600 13px/1.2 var(--printed); letter-spacing: .04em; color: var(--ink); }
+
 /* printed check boxes; the X is typed in */
 .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .check { position: relative; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 600; font-size: 17px; }
@@ -315,7 +332,7 @@ td.k { white-space: nowrap; }
 <main>
   <header class="head">
     <h1>Dub order</h1>
-    <p class="intro">Paste a YouTube or SoundCloud link, pick the format and the bitrate, and Dub saves the file to the folder on the ticket.</p>
+    <p class="intro">Paste a YouTube or SoundCloud link (or type what to look up), pick the format and the bitrate, and Dub saves the file to the folder on the ticket.</p>
     <p class="no">No.<b id="orderNo">0001</b><span class="date" id="today"></span></p>
   </header>
 
@@ -323,10 +340,18 @@ td.k { white-space: nowrap; }
     <div class="paper">
     <div class="ticket">
       <div class="box s6">
-        <label class="lbl" for="url">Source link</label>
-        <input id="url" class="typed" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-               placeholder="https://www.youtube.com/watch?v=..." aria-describedby="urlErr">
+        <label class="lbl" for="url">Source link, or what to look up</label>
+        <input id="url" class="typed" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://www.youtube.com/watch?v=...  or  artist and song" aria-describedby="urlErr">
         <p class="err" id="urlErr" role="alert"></p>
+        <div class="finder" id="finder" hidden>
+          <p class="lookup" id="lookupLine">Look it up on
+            <button type="button" class="textual" data-where="youtube">YouTube</button>
+            <button type="button" class="textual" data-where="soundcloud">SoundCloud</button>
+            <span class="status" id="lookupStatus" role="status" aria-live="polite"></span>
+          </p>
+          <ol class="hits" id="hits" aria-label="Search results"></ol>
+        </div>
       </div>
 
       <div class="box s3"><span class="lbl">Title</span><span class="typed blank" id="title">to be filled in</span></div>
@@ -480,13 +505,53 @@ function onLinkChange() {
   state.info = null;
   clearDone();
   renderFacts();
+  // Words, not a link: offer to look them up.
+  const words = url && !isLink(url) && !/^https?:\/\//i.test(url);
+  $("finder").hidden = !words;
+  if (!words) { $("hits").replaceChildren(); $("lookupStatus").textContent = ""; }
   if (!url) return;
   if (!isLink(url)) {
-    probeTimer = setTimeout(() => { $("urlErr").textContent = "That doesn't look like a YouTube or SoundCloud link."; }, 900);
+    if (!words) probeTimer = setTimeout(() => { $("urlErr").textContent = "That doesn't look like a YouTube or SoundCloud link."; }, 900);
     return;
   }
   probeTimer = setTimeout(() => probe(url), 350);
 }
+
+/* search: words in the link box, looked up on YouTube or SoundCloud */
+let lookupTicket = 0;
+async function lookUp(where) {
+  const query = $("url").value.trim();
+  if (!query || isLink(query)) return;
+  localStorage.setItem("dub.where", where);
+  const mine = ++lookupTicket;
+  const name = where === "soundcloud" ? "SoundCloud" : "YouTube";
+  $("lookupStatus").textContent = `Looking on ${name}...`;
+  $("hits").replaceChildren();
+  try {
+    const r = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, source: where, limit: 10 }) });
+    const body = await r.json();
+    if (mine !== lookupTicket) return;
+    if (!r.ok) throw new Error(body.error);
+    $("lookupStatus").textContent = body.results.length ? `${body.results.length} on ${name}. Pick one.` : `Nothing on ${name}. Try other words.`;
+    $("hits").replaceChildren(...body.results.map((hit) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button";
+      const span = (cls, text) => { const e = document.createElement("span"); e.className = cls; e.textContent = text; return e; };
+      b.append(span("t", hit.title), span("d", clock(hit.duration)), span("b", [hit.by, hit.source].filter(Boolean).join("  ·  ")));
+      b.onclick = () => {
+        $("url").value = hit.url;
+        onLinkChange();
+        $("url").focus();
+      };
+      li.append(b);
+      return li;
+    }));
+  } catch (e) {
+    if (mine !== lookupTicket) return;
+    $("lookupStatus").textContent = e.message || "Couldn't look that up.";
+  }
+}
+document.querySelectorAll("#lookupLine [data-where]").forEach((b) => b.addEventListener("click", () => lookUp(b.dataset.where)));
 
 async function probe(url) {
   setTyped($("title"), "reading the link...");
@@ -584,7 +649,8 @@ form.addEventListener("submit", async (ev) => {
   if (state.running) return;
   if (state.done) { clearDone(); $("url").value = ""; onLinkChange(); $("url").focus(); return; }
   const url = $("url").value.trim();
-  if (!isLink(url)) { $("urlErr").textContent = "Paste a YouTube or SoundCloud link first."; $("url").focus(); return; }
+  if (url && !isLink(url) && !/^https?:\/\//i.test(url)) { lookUp(localStorage.getItem("dub.where") || "youtube"); return; }
+  if (!isLink(url)) { $("urlErr").textContent = "Paste a YouTube or SoundCloud link, or type what to look up."; $("url").focus(); return; }
 
   const no = store.no, f = fmt(), k = kbps();
   state.running = true;
