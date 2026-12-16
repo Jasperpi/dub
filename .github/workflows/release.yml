@@ -43,8 +43,8 @@ jobs:
           APP=dist/Dub.app
           plutil -p "$APP/Contents/Info.plist" | grep -E 'LSUIElement|ShortVersion|Identifier'
           file "$APP/Contents/MacOS/Dub"
-          "$(find "$APP" -name 'ffmpeg*' -type f | head -1)" -hide_banner -version | head -1
-          "$(find "$APP" -name deno -type f | head -1)" --version | head -1
+          "$(find "$APP" -path '*/bin/ffmpeg*' -type f | head -1)" -hide_banner -version | head -1
+          "$(find "$APP" -path '*/bin/deno' -type f | head -1)" --version | head -1
           codesign --verify --deep --strict "$APP" && echo "signature: ok (ad hoc)"
           du -sh "$APP"
 
@@ -69,7 +69,7 @@ jobs:
           done
           echo "$JOB"
           echo "$JOB" | grep -q '"done"'
-          FF="$(find dist/Dub.app -name 'ffmpeg*' -type f | head -1)"
+          FF="$(find dist/Dub.app -path '*/bin/ffmpeg*' -type f | head -1)"
           "$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 | grep -E 'Audio|title|artist'
           "$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 | grep -q '192 kb/s'
           post quit '{}' || true
