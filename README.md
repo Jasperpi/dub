@@ -1,17 +1,24 @@
 # Dub
 
+## [Download Dub for Mac](https://github.com/Jasperpi/dub/releases/latest/download/Dub-apple-silicon.zip)
+
+For Macs with an Apple chip (M1 or newer). Older Intel Mac?
+[Download this one](https://github.com/Jasperpi/dub/releases/latest/download/Dub-intel.zip).
+The first time you open it, macOS says **Dub Not Opened**: click **Done**, then
+**System Settings > Privacy & Security > Open Anyway**. Or paste this into
+Terminal to install and open it with no prompt:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install.sh | bash
+```
+
+## What it is
+
 Paste a YouTube or SoundCloud link and get an MP3 (64 to 320 kbps) or a WAV in
 `~/Downloads`. It runs only on your Mac: a small local server at
 `http://127.0.0.1:8765` and one page. MP3s get the title, the artist and the
-cover art, so they look right in Music.
-
-## Download
-
-Get the app from the
-[latest release](https://github.com/Jasperpi/dub/releases/latest):
-`Dub-apple-silicon.zip` for M-series Macs, `Dub-intel.zip` for Intel Macs. The
-release page walks through the one-time Open Anyway step macOS asks for, since
-the app isn't signed with a paid Apple developer certificate.
+cover art, so they look right in Music. The "Dub Not Opened" prompt appears
+because the app isn't signed with a paid Apple developer certificate.
 
 The app bundles Python, yt-dlp, ffmpeg and Deno, so nothing else needs
 installing. It downloads newer yt-dlp versions by itself
