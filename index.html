@@ -249,6 +249,7 @@ button.textual:hover { background: none; color: var(--red); }
   to { transform: rotate(-9deg) scale(1); opacity: .88; }
 }
 .made { margin: 14px 0 0; font-family: var(--typed); font-size: 16px; color: var(--ribbon); }
+.made button, td.r button + button, .change { margin-left: 16px; }
 .made[hidden] { display: none; }
 
 .fine { margin: 26px 0 0; font-size: 13.5px; color: var(--ink); max-width: 52em; }
@@ -256,6 +257,23 @@ button.textual:hover { background: none; color: var(--red); }
 /* perforation and the copies kept below it */
 .perf { margin: 46px 0 0; border-top: 2px dashed var(--ink-soft); }
 .copies h2 { margin: 18px 0 8px; font-weight: 800; font-size: 28px; line-height: 1.1; }
+/* the playback deck: one ruled box, the same ink as the ticket */
+.player {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  border: var(--rule);
+  padding: 12px 14px;
+  margin: 4px 0 18px;
+}
+.player[hidden] { display: none; }
+.player .pp { font-size: 16px; padding: 10px 0 9px; width: 5.6em; }
+.ptitle { display: block; font-family: var(--typed); font-size: 15.5px; color: var(--ribbon); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px; }
+.scrub { height: 14px; border: 1.5px solid var(--ink); cursor: pointer; }
+.scrub:focus-visible { outline-offset: 3px; }
+.pfill { height: 100%; width: 0%; background: repeating-linear-gradient(-45deg, var(--ink) 0 2px, transparent 2px 7px); border-right: 1.5px solid var(--ink); }
+.ptime { font-family: var(--typed); font-size: 15px; color: var(--ribbon); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .copies .empty { margin: 0; font-family: var(--typed); font-size: 15.5px; color: var(--ribbon); }
 table { width: 100%; border-collapse: collapse; font-size: 16px; }
 th {
@@ -297,7 +315,7 @@ td.k { white-space: nowrap; }
 <main>
   <header class="head">
     <h1>Dub order</h1>
-    <p class="intro">Paste a YouTube or SoundCloud link, pick the format and the bitrate, and the file lands in your Downloads folder.</p>
+    <p class="intro">Paste a YouTube or SoundCloud link, pick the format and the bitrate, and Dub saves the file to the folder on the ticket.</p>
     <p class="no">No.<b id="orderNo">0001</b><span class="date" id="today"></span></p>
   </header>
 
@@ -347,9 +365,9 @@ td.k { white-space: nowrap; }
       </fieldset>
 
       <div class="box s2"><span class="lbl">Estimated size</span><span class="typed blank" id="size">&nbsp;</span></div>
-      <div class="box s4"><span class="lbl">Deliver to</span><span class="typed" id="dest">~/Downloads</span></div>
+      <div class="box s4"><span class="lbl">Deliver to</span><span class="typed" id="dest">~/Downloads</span><button type="button" class="textual change" id="changeDest" hidden>Change</button></div>
     </div>
-    <div class="stamp" id="stamp" hidden aria-hidden="true"><strong>Done</strong><small>in Downloads</small></div>
+    <div class="stamp" id="stamp" hidden aria-hidden="true"><strong>Done</strong><small id="stampWhere">in Downloads</small></div>
     </div>
 
     <div class="act">
@@ -359,14 +377,22 @@ td.k { white-space: nowrap; }
     <div class="meter" id="meter" hidden><div class="bar"><div class="fill" id="fill"></div></div></div>
     <p class="made" id="made" hidden></p>
 
-    <p class="fine" id="appNote" hidden>Dub quits by itself a few minutes after you close this tab. <button type="button" class="textual" id="quit">Quit now</button></p>
     <p class="fine">Form D-1. Runs only on this computer, and nothing is uploaded anywhere. YouTube's own audio tops out around 130 to 160 kbps, so higher settings make a bigger file, not a better one. For audio you own or have permission to keep.</p>
   </form>
 
   <div class="perf" aria-hidden="true"></div>
   <section class="copies" aria-labelledby="copiesH">
     <h2 id="copiesH">Your copies</h2>
-    <p class="empty" id="empty">Nothing made yet. Finished files are listed here.</p>
+    <div class="player" id="player" hidden>
+      <button type="button" class="pp" id="pp">Play</button>
+      <div>
+        <span class="ptitle" id="ptitle"></span>
+        <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="Playback position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="pfill" id="pfill"></div></div>
+      </div>
+      <span class="ptime" id="ptime">0:00</span>
+      <audio id="audio" preload="metadata"></audio>
+    </div>
+    <p class="empty" id="empty">Nothing made yet. Finished files are listed here, ready to play.</p>
     <table id="log" hidden>
       <thead><tr><th>No.</th><th>Title</th><th class="k">Format</th><th>Size</th><th><span hidden>File</span></th></tr></thead>
       <tbody></tbody>
@@ -492,6 +518,59 @@ function clearDone() {
   renderNo();
 }
 
+function playButton(c) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "textual"; b.dataset.play = c.path;
+  b.textContent = c.path === player.path && !audio.paused ? "Pause" : "Play";
+  b.setAttribute("aria-label", `Play ${c.filename || c.title}`);
+  b.onclick = () => play(c);
+  return b;
+}
+function revealButton(c) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "textual"; b.textContent = revealLabel();
+  b.setAttribute("aria-label", `${revealLabel()}: ${c.filename || c.title}`);
+  b.onclick = () => reveal(c.path);
+  return b;
+}
+
+/* playback: one audio element, the deck above the copies list */
+const audio = $("audio");
+const player = { path: null };
+function play(c) {
+  if (player.path === c.path) { audio.paused ? audio.play() : audio.pause(); return; }
+  player.path = c.path;
+  audio.src = "/api/audio?path=" + encodeURIComponent(c.path);
+  $("ptitle").textContent = c.title;
+  $("player").hidden = false;
+  audio.play().catch(() => {});
+}
+function renderPlayer() {
+  const d = audio.duration, t = audio.currentTime || 0, known = d && isFinite(d);
+  $("pp").textContent = audio.paused ? "Play" : "Pause";
+  $("pfill").style.width = known ? (t / d * 100) + "%" : "0%";
+  $("scrub").setAttribute("aria-valuenow", known ? Math.round(t / d * 100) : 0);
+  $("ptime").textContent = clock(t) + (known ? " / " + clock(d) : "");
+  document.querySelectorAll("[data-play]").forEach((b) => {
+    b.textContent = b.dataset.play === player.path && !audio.paused ? "Pause" : "Play";
+  });
+}
+["play", "pause", "timeupdate", "loadedmetadata", "ended", "emptied"].forEach((e) => audio.addEventListener(e, renderPlayer));
+audio.addEventListener("error", () => {
+  if (!player.path) return;
+  $("ptitle").textContent = "Couldn't play that file. It may have been moved or deleted.";
+  player.path = null;
+  renderPlayer();
+});
+$("pp").addEventListener("click", () => { if (player.path) audio.paused ? audio.play() : audio.pause(); });
+function seekTo(frac) { if (audio.duration && isFinite(audio.duration)) audio.currentTime = Math.min(Math.max(frac, 0), 1) * audio.duration; }
+$("scrub").addEventListener("click", (e) => { const box = e.currentTarget.getBoundingClientRect(); seekTo((e.clientX - box.left) / box.width); });
+$("scrub").addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -5, ArrowRight: 5, ArrowDown: -5, ArrowUp: 5 }[e.key];
+  if (step && audio.duration) { e.preventDefault(); audio.currentTime = Math.min(Math.max(audio.currentTime + step, 0), audio.duration); }
+  if (e.key === " " || e.key === "Enter") { e.preventDefault(); $("pp").click(); }
+});
+
 function revealLabel() {
   return state.platform === "darwin" ? "Show in Finder" : state.platform === "win32" ? "Show in Explorer" : "Open the folder";
 }
@@ -539,12 +618,11 @@ form.addEventListener("submit", async (ev) => {
     $("fill").style.width = "100%";
     $("status").textContent = `${megabytes(job.size)}, ${f === "wav" ? "WAV" : "MP3 at " + k + " kbps"}`;
     const made = $("made");
-    made.textContent = job.filename + "  ";
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "textual"; b.textContent = revealLabel();
-    b.onclick = () => reveal(job.path);
-    made.append(b);
+    made.textContent = job.filename;
+    const copy = { title: (state.info && state.info.title) || job.filename, path: job.path, filename: job.filename };
+    made.append(playButton(copy), revealButton(copy));
     made.hidden = false;
+    $("stampWhere").textContent = "in " + job.path.replace(/\\/g, "/").split("/").slice(-2, -1)[0];
     const s = $("stamp");
     s.hidden = false; s.classList.remove("land"); void s.offsetWidth; s.classList.add("land");
     state.done = true;
@@ -575,32 +653,39 @@ function renderCopies() {
     td("t", c.title);
     td("k", c.format === "wav" ? "WAV" : `MP3 ${c.kbps}`);
     td("k", megabytes(c.size));
-    const cell = td("r", "");
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "textual"; b.textContent = revealLabel();
-    b.setAttribute("aria-label", `${revealLabel()}: ${c.filename}`);
-    b.onclick = () => reveal(c.path);
-    cell.append(b);
+    td("r", "").append(playButton(c), revealButton(c));
     return tr;
   }));
 }
 
+function showDest(out) {
+  const home = (state.home || "").replace(/\\/g, "/");
+  out = out.replace(/\\/g, "/");
+  $("dest").textContent = home && out.startsWith(home) ? "~" + out.slice(home.length) : out;
+}
+
 $("url").addEventListener("input", onLinkChange);
-$("quit").addEventListener("click", async () => {
-  await fetch("/api/quit", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
-  document.body.innerHTML = '<main><h1>Dub order</h1><p class="intro">Dub has quit. Open the app again to make another file.</p></main>';
+$("changeDest").addEventListener("click", async () => {
+  const b = $("changeDest");
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error);
+    showDest(body.out);
+  } catch (e) {
+    $("status").textContent = e.message || "Couldn't change the folder.";
+  } finally {
+    b.disabled = false;
+  }
 });
 form.addEventListener("change", (e) => { if (e.target.name === "format" || e.target.name === "kbps") { clearDone(); renderRate(); } });
 
 fetch("/api/ping").then((r) => r.json()).then((p) => {
   state.platform = p.platform;
-  if (p.app) {
-    $("appNote").hidden = false;
-    // The app quits when no page has checked in for a few minutes.
-    setInterval(() => fetch("/api/ping").catch(() => {}), 20000);
-  }
-  const home = p.home.replace(/\\/g, "/"), out = p.out.replace(/\\/g, "/");
-  $("dest").textContent = out.startsWith(home) ? "~" + out.slice(home.length) : out;
+  state.home = p.home;
+  showDest(p.out);
+  $("changeDest").hidden = !p.canChoose;
   renderCopies();
 }).catch(() => {
   $("status").textContent = "The Dub server isn't running. Start it with the launcher, then reload.";

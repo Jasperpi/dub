@@ -1,5 +1,5 @@
 # PyInstaller spec for Dub.app.  From the repo root:
-#   pip install -r requirements.txt pyinstaller
+#   pip install -r requirements.txt pywebview pyinstaller
 #   pyinstaller --noconfirm packaging/Dub.spec
 # Produces dist/Dub.app on macOS (dist/Dub elsewhere, for testing).
 import os
@@ -20,7 +20,8 @@ if not deno:
 binaries = [(imageio_ffmpeg.get_ffmpeg_exe(), "bin"), (deno, "bin")]
 datas = [(str(ROOT / "index.html"), ".")]
 hiddenimports = ["updater"]
-for pkg in ("yt_dlp", "yt_dlp_ejs", "certifi"):
+# pywebview gives the app its window (WebKit on macOS).
+for pkg in ("yt_dlp", "yt_dlp_ejs", "certifi", "webview"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
@@ -52,8 +53,7 @@ if sys.platform == "darwin":
             "CFBundleDisplayName": "Dub",
             "CFBundleShortVersionString": VERSION,
             "CFBundleVersion": VERSION,
-            # No Dock icon: Dub lives in the browser and quits on its own.
-            "LSUIElement": True,
+            "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "11.0",
             "NSHumanReadableCopyright": "Dub, by Jasper Meller.",
         },

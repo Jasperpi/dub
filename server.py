@@ -1,14 +1,14 @@
-"""Dub: turn a YouTube or SoundCloud link into an MP3 or WAV in ~/Downloads.
+"""Dub: turn a YouTube or SoundCloud link into an MP3 or WAV.
 
 Runs only on this computer (127.0.0.1). Two ways to run it:
 
-- From source: the launcher next to this file, or `python3 server.py`. Needs the
-  packages in requirements.txt; uses the system ffmpeg when there is one,
+- As Dub.app (built by .github/workflows/release.yml): a normal Mac app with
+  its own window (a WebKit view via pywebview) and a Dock icon. The server
+  runs inside it and stops when the window closes.
+- From source: the launcher next to this file, or `python3 server.py`, which
+  opens the page in your browser. Add `--window` to get the app's window
+  instead (needs pywebview). Uses the system ffmpeg when there is one,
   otherwise the copy that imageio-ffmpeg ships.
-- As Dub.app (built by .github/workflows/release.yml): the app starts this
-  server as a background process, opens the browser and exits, so that opening
-  the app again just reopens the page. The server quits by itself a few
-  minutes after the last tab closes.
 """
 
 from __future__ import annotations
@@ -21,12 +21,11 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
 import updater
@@ -39,8 +38,9 @@ except Exception:  # a downloaded yt-dlp that won't import: use the bundled one
     YTDLP_SOURCE = None
     import yt_dlp
 
+VERSION = "1.1.0"
 APP = updater.FROZEN
-VERSION = "1.0.0"
+WINDOWED = APP or "--window" in sys.argv
 if APP:
     HERE = Path(sys._MEIPASS)
     BIN = HERE / "bin"  # ffmpeg and deno, placed here by the build
@@ -52,11 +52,9 @@ else:
 os.environ["PATH"] = str(BIN) + os.pathsep + os.environ.get("PATH", "")
 PORT = int(os.environ.get("DUB_PORT", "8765"))
 PORTS = range(PORT, PORT + 10)
-# Seconds without an open page before the app quits.
-IDLE_QUIT = int(os.environ.get("DUB_IDLE_QUIT", "180"))
-OUT_DIR = Path(os.environ.get("DUB_DIR", Path.home() / "Downloads")).expanduser()
 BITRATES = (64, 96, 128, 160, 192, 256, 320)
 FORMATS = ("mp3", "wav")
+AUDIO = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
 HOSTS = {
     "youtube.com": "YouTube",
     "www.youtube.com": "YouTube",
@@ -68,6 +66,37 @@ HOSTS = {
     "m.soundcloud.com": "SoundCloud",
     "on.soundcloud.com": "SoundCloud",
 }
+WINDOW = None  # the pywebview window, in windowed mode
+
+
+# ------------------------------------------------------------- settings
+
+SETTINGS = updater.support_dir() / "settings.json"
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(**changes) -> None:
+    data = load_settings() | changes
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps(data, indent=2))
+
+
+def initial_out_dir() -> Path:
+    if os.environ.get("DUB_DIR"):
+        return Path(os.environ["DUB_DIR"]).expanduser()
+    saved = load_settings().get("out_dir")
+    if saved and Path(saved).is_dir():
+        return Path(saved)
+    return Path.home() / "Downloads"
+
+
+OUT_DIR = initial_out_dir()
 
 
 def find_ffmpeg() -> str:
@@ -123,6 +152,15 @@ def unique_path(folder: Path, name: str) -> Path:
     return target
 
 
+def audio_file(raw: str) -> Path | None:
+    """A finished MP3 or WAV that still exists, or None."""
+    try:
+        path = Path(raw).resolve()
+    except (OSError, ValueError):
+        return None
+    return path if path.suffix.lower() in AUDIO and path.is_file() else None
+
+
 # ---------------------------------------------------------------- probe
 
 def refuse_playlist(info: dict) -> None:
@@ -151,7 +189,6 @@ def probe(url: str) -> dict:
 
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
-LAST_SEEN = time.monotonic()
 
 
 def update(job_id: str, **fields) -> None:
@@ -159,7 +196,7 @@ def update(job_id: str, **fields) -> None:
         JOBS[job_id].update(fields)
 
 
-def run_job(job_id: str, url: str, fmt: str, kbps: int) -> None:
+def run_job(job_id: str, url: str, fmt: str, kbps: int, out_dir: Path) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="dub-"))
 
     def on_download(d: dict) -> None:
@@ -205,8 +242,8 @@ def run_job(job_id: str, url: str, fmt: str, kbps: int) -> None:
         made = [p for p in tmp.iterdir() if p.suffix.lower() == f".{fmt}"]
         if not made:
             raise RuntimeError("The conversion finished but no file came out.")
-        OUT_DIR.mkdir(parents=True, exist_ok=True)
-        final = unique_path(OUT_DIR, made[0].name)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        final = unique_path(out_dir, made[0].name)
         shutil.move(str(made[0]), final)
         update(job_id, state="done", percent=100, path=str(final), filename=final.name,
                size=final.stat().st_size)
@@ -215,6 +252,8 @@ def run_job(job_id: str, url: str, fmt: str, kbps: int) -> None:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+
+# ------------------------------------------------------- the Mac's side
 
 def reveal(path: str) -> None:
     if sys.platform == "darwin":
@@ -225,12 +264,34 @@ def reveal(path: str) -> None:
         subprocess.Popen(["xdg-open", str(Path(path).parent)])
 
 
+def can_choose_folder() -> bool:
+    return WINDOWED or sys.platform == "darwin"
+
+
+def choose_folder() -> Path | None:
+    """Ask for a folder with the system's own picker. None if cancelled."""
+    if WINDOW is not None:
+        import webview
+
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
+        if kind is None:
+            kind = webview.FOLDER_DIALOG
+        picked = WINDOW.create_file_dialog(kind, directory=str(OUT_DIR))
+        return Path(picked[0]) if picked else None
+    if sys.platform == "darwin":
+        script = ('POSIX path of (choose folder with prompt "Save Dub files to:" '
+                  f'default location (POSIX file "{OUT_DIR}"))')
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+        return Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+    return None
+
+
 # --------------------------------------------------------------- server
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Dub/1"
 
-    def log_message(self, fmt, *args):  # keep the terminal quiet
+    def log_message(self, fmt, *args):  # keep the log quiet
         pass
 
     def allowed_host(self) -> bool:
@@ -255,10 +316,48 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return None
 
+    def send_audio(self, path: Path) -> None:
+        """Serve a file with Range support, which WebKit needs to play and seek."""
+        size = path.stat().st_size
+        start, end = 0, size - 1
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:  # the last N bytes
+                start = max(size - int(m.group(2)), 0)
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        length = end - start + 1
+        self.send_header("Content-Type", AUDIO[path.suffix.lower()])
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+        with path.open("rb") as f:
+            f.seek(start)
+            while length > 0:
+                chunk = f.read(min(length, 256 * 1024))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return  # the player moved on
+                length -= len(chunk)
+
     def do_GET(self):
         if not self.allowed_host():
             return self.send_error(403)
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path in ("/", "/index.html"):
             data = (HERE / "index.html").read_bytes()
             self.send_response(200)
@@ -268,19 +367,24 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         elif path == "/api/ping":
-            global LAST_SEEN
-            LAST_SEEN = time.monotonic()
             self.send_json(200, {"dub": True, "out": str(OUT_DIR), "home": str(Path.home()),
-                                 "platform": sys.platform, "app": APP, "version": VERSION,
+                                 "platform": sys.platform, "app": APP, "window": WINDOWED,
+                                 "canChoose": can_choose_folder(), "version": VERSION,
                                  "ytdlp": yt_dlp.version.__version__})
         elif path.startswith("/api/jobs/"):
             with LOCK:
                 job = dict(JOBS.get(path.rsplit("/", 1)[-1]) or {})
             self.send_json(200 if job else 404, job or {"error": "No such job."})
+        elif path == "/api/audio":
+            target = audio_file((parse_qs(parsed.query).get("path") or [""])[0])
+            if not target:
+                return self.send_error(404)
+            self.send_audio(target)
         else:
             self.send_error(404)
 
     def do_POST(self):
+        global OUT_DIR
         if not self.allowed_host():
             return self.send_error(403)
         body = self.read_json()
@@ -308,24 +412,33 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 JOBS[job_id] = {"id": job_id, "state": "queued", "percent": 0,
                                 "format": fmt, "kbps": kbps}
-            threading.Thread(target=run_job, args=(job_id, url, fmt, kbps), daemon=True).start()
+            threading.Thread(target=run_job, args=(job_id, url, fmt, kbps, OUT_DIR),
+                             daemon=True).start()
             return self.send_json(202, {"id": job_id})
 
-        if path == "/api/quit" and APP:
-            self.send_json(200, {"ok": True})
-            threading.Timer(0.3, os._exit, args=(0,)).start()
-            return
+        if path == "/api/folder":
+            if not can_choose_folder():
+                return self.send_json(501, {"error": "Not available here."})
+            picked = choose_folder()
+            if not picked:
+                return self.send_json(200, {"out": str(OUT_DIR), "cancelled": True})
+            if not picked.is_dir():
+                return self.send_json(400, {"error": "That folder doesn't exist."})
+            OUT_DIR = picked
+            save_settings(out_dir=str(picked))
+            return self.send_json(200, {"out": str(OUT_DIR)})
 
         if path == "/api/reveal":
-            target = Path(str(body.get("path") or ""))
-            try:
-                inside = target.resolve().parent == OUT_DIR.resolve()
-            except OSError:
-                inside = False
-            if not inside or not target.exists():
+            target = audio_file(str(body.get("path") or ""))
+            if not target:
                 return self.send_json(404, {"error": "That file has moved or been deleted."})
             reveal(str(target))
             return self.send_json(200, {"ok": True})
+
+        if path == "/api/quit" and WINDOW is not None:
+            self.send_json(200, {"ok": True})
+            threading.Timer(0.2, WINDOW.destroy).start()
+            return
 
         self.send_error(404)
 
@@ -350,71 +463,62 @@ def bind() -> ThreadingHTTPServer:
     raise SystemExit(f"Ports {PORTS.start} to {PORTS.stop - 1} are all in use.")
 
 
-def log_path() -> Path:
+def log_to_file() -> None:
+    """A Finder-launched app has nowhere to print; keep a log instead."""
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Logs" / "Dub.log"
-    return updater.support_dir() / "dub.log"
-
-
-def launch_background() -> None:
-    """The app's front door: open the page, starting the server if needed."""
-    port = running_port()
-    if port:
-        if "--no-browser" not in sys.argv:
-            webbrowser.open(f"http://127.0.0.1:{port}/")
-        return
-    log = log_path()
-    log.parent.mkdir(parents=True, exist_ok=True)
-    args = [sys.executable, "--serve", *[a for a in sys.argv[1:] if a == "--no-browser"]]
-    kwargs = {"stdin": subprocess.DEVNULL, "stdout": log.open("ab"), "stderr": subprocess.STDOUT}
-    if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        log = Path.home() / "Library" / "Logs" / "Dub.log"
     else:
-        kwargs["start_new_session"] = True
-    subprocess.Popen(args, **kwargs)
-
-
-def busy() -> bool:
-    with LOCK:
-        return any(j["state"] in ("queued", "downloading", "converting") for j in JOBS.values())
-
-
-def quit_when_idle() -> None:
-    while True:
-        time.sleep(15)
-        if time.monotonic() - LAST_SEEN > IDLE_QUIT and not busy():
-            print("No page open for a while; quitting.", flush=True)
-            os._exit(0)
+        log = updater.support_dir() / "dub.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout = sys.stderr = open(log, "a", buffering=1, encoding="utf-8")
 
 
 def update_in_background() -> None:
     try:
-        updater.check_for_update(log=lambda m: print(m, flush=True))
+        updater.check_for_update(log=print)
     except Exception as exc:
-        print(f"yt-dlp update check failed: {exc}", flush=True)
+        print(f"yt-dlp update check failed: {exc}")
+
+
+def run_window(url: str) -> None:
+    global WINDOW
+    import webview
+
+    WINDOW = webview.create_window(
+        "Dub", url, width=920, height=960, min_size=(420, 560),
+        background_color="#F6ECB0", text_select=True,
+    )
+    # Keep localStorage (the list of copies) between launches.
+    webview.start(private_mode=False, storage_path=str(updater.support_dir() / "webview"))
 
 
 def main() -> None:
-    if APP and "--serve" not in sys.argv:
-        return launch_background()
+    if APP:
+        log_to_file()
+    if not WINDOWED:
+        port = running_port()
+        if port:
+            print(f"Dub is already running at http://127.0.0.1:{port}/")
+            if "--no-browser" not in sys.argv:
+                webbrowser.open(f"http://127.0.0.1:{port}/")
+            return
 
-    port = running_port()
-    if port:
-        print(f"Dub is already running at http://127.0.0.1:{port}/")
-        if "--no-browser" not in sys.argv:
-            webbrowser.open(f"http://127.0.0.1:{port}/")
-        return
     server = bind()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"Dub {VERSION} is running at {url}", flush=True)
+    print(f"Dub {VERSION} at {url}", flush=True)
     print(f"yt-dlp {yt_dlp.version.__version__} ({YTDLP_SOURCE or 'bundled'}) from "
           f"{Path(yt_dlp.__file__).parent}", flush=True)
     print(f"Files go to {OUT_DIR}", flush=True)
     if APP:
-        threading.Thread(target=quit_when_idle, daemon=True).start()
         threading.Thread(target=update_in_background, daemon=True).start()
-    else:
-        print("Close this window (or press Ctrl+C) to stop it.")
+
+    if WINDOWED:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        run_window(url)  # returns when the window closes
+        print("Window closed; quitting.", flush=True)
+        os._exit(0)
+
+    print("Close this window (or press Ctrl+C) to stop it.")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.4, webbrowser.open, args=(url,)).start()
     try:

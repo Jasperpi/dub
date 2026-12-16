@@ -32,7 +32,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: python -m pip install -r requirements.txt pyinstaller
+        run: python -m pip install -r requirements.txt pywebview pyinstaller
 
       - name: Build
         run: pyinstaller --noconfirm packaging/Dub.spec
@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           APP=dist/Dub.app
-          plutil -p "$APP/Contents/Info.plist" | grep -E 'LSUIElement|ShortVersion|Identifier'
+          plutil -p "$APP/Contents/Info.plist" | grep -E 'ShortVersion|Identifier|HighResolution'
           file "$APP/Contents/MacOS/Dub"
           "$(find "$APP" -path '*/bin/ffmpeg*' -type f | head -1)" -hide_banner -version | head -1
           "$(find "$APP" -path '*/bin/deno' -type f | head -1)" --version | head -1
@@ -54,9 +54,10 @@ jobs:
           OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
           open --env DUB_DIR="$OUT" dist/Dub.app
           for i in $(seq 1 60); do curl -sf localhost:8765/api/ping && break; sleep 1; done; echo
-          # Opening the app again must not start a second server.
-          open --env DUB_DIR="$OUT" dist/Dub.app; sleep 5
-          test "$(pgrep -f 'Dub.app/Contents/MacOS/Dub --serve' | wc -l | tr -d ' ')" = 1
+          curl -sf localhost:8765/api/ping | grep -q '"window": true'
+          # Opening the app again brings back the same window, not a second copy.
+          open dist/Dub.app; sleep 5
+          test "$(pgrep -f 'Dub.app/Contents/MacOS/Dub' | wc -l | tr -d ' ')" = 1
 
           post() { curl -sf -X POST -H 'Content-Type: application/json' -d "$2" "localhost:8765/api/$1"; }
           echo "YouTube probe (GitHub's machines are often blocked by YouTube, so this may fail):"
@@ -74,8 +75,26 @@ jobs:
           INFO="$("$FF" -hide_banner -i "$OUT/Flickermood.mp3" 2>&1 || true)"
           echo "$INFO" | grep -E 'Audio|title|artist'
           echo "$INFO" | grep -q '192 kb/s'
+          # The built-in player streams the file in pieces; check that works.
+          ENC=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$OUT/Flickermood.mp3")
+          test "$(curl -s -r 0-999 -o /dev/null -w '%{http_code}' "localhost:8765/api/audio?path=$ENC")" = 206
+
+          # A picture of the window, uploaded with the build, to look at.
+          osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "Dub") to true' || true
+          sleep 2
+          screencapture -x "$RUNNER_TEMP/window.png" || true
+
           post quit '{}' || true
+          sleep 3
+          test "$(pgrep -f 'Dub.app/Contents/MacOS/Dub' | wc -l | tr -d ' ')" = 0
           echo "--- ~/Library/Logs/Dub.log"; cat ~/Library/Logs/Dub.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ matrix.arch }}
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: ignore
 
       - name: Zip
         run: ditto -c -k --keepParent dist/Dub.app "Dub-${{ matrix.arch }}.zip"

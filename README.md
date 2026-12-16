@@ -15,15 +15,14 @@ curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install.sh | bash
 ## What it is
 
 Paste a YouTube or SoundCloud link and get an MP3 (64 to 320 kbps) or a WAV in
-`~/Downloads`. It runs only on your Mac: a small local server at
-`http://127.0.0.1:8765` and one page. MP3s get the title, the artist and the
+`~/Downloads` or any folder you pick. It runs only on your Mac. MP3s get the title, the artist and the
 cover art, so they look right in Music. The "Dub Not Opened" prompt appears
 because the app isn't signed with a paid Apple developer certificate.
 
 The app bundles Python, yt-dlp, ffmpeg and Deno, so nothing else needs
-installing. It downloads newer yt-dlp versions by itself
-(see [updater.py](updater.py)), lives in a browser tab with no Dock icon, and
-quits a few minutes after the last tab closes.
+installing. It opens in its own window with a Dock icon, plays finished
+files, lets you pick the folder files go to, and downloads newer yt-dlp
+versions by itself (see [updater.py](updater.py)).
 
 ## Run from source
 
