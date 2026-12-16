@@ -111,6 +111,7 @@ Session::~Session()
 {
     removeChangeListener (this);
     closing = true;
+    client.cancelAll();
     stopTimer();
     pool.removeAllJobs (true, 8000);
 }

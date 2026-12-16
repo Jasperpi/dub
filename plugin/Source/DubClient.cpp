@@ -16,9 +16,14 @@ namespace
 }
 
 Response Client::request (int port, const juce::String& method, const juce::String& path,
-                          const juce::String& body, int timeoutMs)
+                          const juce::String& body, int timeoutMs, const std::atomic<bool>* cancel)
 {
     Response r;
+    if (cancel != nullptr && cancel->load())
+    {
+        r.error = "Cancelled.";
+        return r;
+    }
     juce::StreamingSocket socket;
 
     if (! socket.connect ("127.0.0.1", port, timeoutMs))
@@ -59,6 +64,11 @@ Response Client::request (int port, const juce::String& method, const juce::Stri
     for (;;)
     {
         const auto left = (int) deadline - (int) juce::Time::getMillisecondCounter();
+        if (cancel != nullptr && cancel->load())
+        {
+            r.error = "Cancelled.";
+            return r;
+        }
         if (left <= 0)
         {
             r.error = "Dub took too long to answer.";
@@ -110,7 +120,7 @@ juce::var Client::connect (int timeoutMs)
 
     for (auto p : ports)
     {
-        auto r = request (p, "GET", "/api/ping", {}, timeoutMs);
+        auto r = request (p, "GET", "/api/ping", {}, timeoutMs, &cancelled);
         if (r.ok() && (bool) r.body.getProperty ("dub", false))
         {
             port = p;
@@ -124,6 +134,12 @@ juce::var Client::connect (int timeoutMs)
 Response Client::send (const juce::String& method, const juce::String& path,
                        const juce::String& body, int timeoutMs)
 {
+    if (cancelled)
+    {
+        Response r;
+        r.error = "Cancelled.";
+        return r;
+    }
     if (! isConnected() && connect().isVoid())
     {
         Response r;
@@ -131,12 +147,12 @@ Response Client::send (const juce::String& method, const juce::String& path,
         return r;
     }
 
-    auto r = request (port.load(), method, path, body, timeoutMs);
+    auto r = request (port.load(), method, path, body, timeoutMs, &cancelled);
     if (r.status == 0 && r.error == "Dub isn't running.")
     {
         // Dub may have restarted on another port.
         if (! connect().isVoid())
-            r = request (port.load(), method, path, body, timeoutMs);
+            r = request (port.load(), method, path, body, timeoutMs, &cancelled);
     }
     return r;
 }

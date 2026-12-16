@@ -34,6 +34,10 @@ public:
     juce::var connect (int timeoutMs = 600);
 
     bool isConnected() const noexcept { return port.load() != 0; }
+
+    /** Makes every request in progress, and every later one, give up at once.
+        For shutting down: a search can otherwise take many seconds. */
+    void cancelAll() noexcept { cancelled = true; }
     int getPort() const noexcept { return port.load(); }
     void forget() noexcept { port = 0; }
 
@@ -42,13 +46,15 @@ public:
 
     /** One request to one port, with nothing remembered. */
     static Response request (int port, const juce::String& method, const juce::String& path,
-                             const juce::String& body, int timeoutMs);
+                             const juce::String& body, int timeoutMs,
+                             const std::atomic<bool>* cancel = nullptr);
 
 private:
     Response send (const juce::String& method, const juce::String& path,
                    const juce::String& body, int timeoutMs);
 
     std::atomic<int> port { 0 };
+    std::atomic<bool> cancelled { false };
 };
 
 /** A JSON object built from name/value pairs. */
