@@ -83,8 +83,10 @@ jobs:
           $info = & $ff -hide_banner -i (Get-ChildItem $out -Filter *.wav)[0].FullName 2>&1 | Out-String
           $info
           if ($info -notmatch '48000 Hz') { exit 1 }
+          exit 0  # ffmpeg -i with no output file always exits 1
 
       - name: The app's window, a second launch, an MP3 and the folder picker
+        if: ${{ !cancelled() }}
         run: |
           $api = "http://127.0.0.1:8765/api"
           function Post($what, $body) { Invoke-RestMethod "$api/$what" -Method Post -ContentType application/json -Body $body }
@@ -126,6 +128,7 @@ jobs:
           if (-not $answer.cancelled) { throw "the folder picker didn't close" }
 
       - name: pluginval on the installed VST3s
+        if: ${{ !cancelled() }}
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
           Expand-Archive pv.zip pv
@@ -137,6 +140,7 @@ jobs:
           }
 
       - name: A picture of Dub Mini, connected to Dub
+        if: ${{ !cancelled() }}
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Start-Process "$env:ProgramFiles\Dub\Dub Mini.exe"
