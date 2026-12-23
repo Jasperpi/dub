@@ -41,6 +41,7 @@ jobs:
           pyinstaller --noconfirm packaging/Dub.spec
 
       - name: Build the plug-ins
+        timeout-minutes: 30
         run: |
           cmake -S plugin -B plugin/build -A x64
           if ($LASTEXITCODE) { exit 1 }
