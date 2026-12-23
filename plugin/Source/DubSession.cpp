@@ -502,7 +502,11 @@ void Session::fromXml (const juce::XmlElement& xml)
     settings.rate = xml.getIntAttribute ("rate", 0);
     settings.folder = xml.getStringAttribute ("folder");
     const auto after = xml.getStringAttribute ("after");
-    settings.after = after == "reveal" ? After::reveal : after == "logic" ? After::logic : After::save;
+    settings.after = after == "reveal" ? After::reveal : After::save;
+   #if JUCE_MAC
+    if (after == "logic")
+        settings.after = After::logic;
+   #endif
 
     made.clear();
     for (auto* e : xml.getChildWithTagNameIterator ("Copy"))

@@ -17,6 +17,10 @@ also play it through the track first, or have Dub put it into Logic for you.
 | `Dub.clap`, `Dub FX.clap` | Bitwig, Reaper, FL Studio 2024+ | the same |
 | `Dub Mini.app` | Final Cut Pro, Premiere, Resolve, CapCut, Pro Tools, anything else | its own small window: tick **Keep on top** and drag files onto the timeline |
 
+On Windows there are no Audio Units; the VST3s go in
+`C:\Program Files\Common Files\VST3`, the CLAPs in `...\Common Files\CLAP`, and
+Dub Mini is in the Start menu.
+
 "Dub" and "Dub FX" are the same thing. Dub (an instrument) is the easy one in
 Logic: Logic keeps the selected instrument track running, so its Play button
 can be heard even with the transport stopped. Dub FX is for putting it in the
@@ -31,7 +35,14 @@ signature, so use Dub Mini beside Pro Tools.
 
 The plug-in needs the **Dub app** (version 1.2 or newer): the app does the
 downloading and converting, and the plug-in is its remote control. The
-installer adds the app too if it's missing. Paste into Terminal:
+installer adds the app too if it's missing.
+
+**Windows**: run
+[Dub-Setup-windows.exe](https://github.com/Jasperpi/dub/releases/latest/download/Dub-Setup-windows.exe).
+It installs the app and the plug-ins together. No DAW yet? See
+[Try it for free on Windows](#try-it-for-free-on-windows).
+
+**Mac**: paste into Terminal:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install-plugin.sh | bash
@@ -77,6 +88,18 @@ directly, so Dub clicks **File > Import > Audio File** for you and types the
 path. If you've changed that menu's shortcut or Logic isn't in English, it may
 not work: drag the file in instead.
 
+## Try it for free on Windows
+
+1. Install [Waveform Free](https://www.tracktion.com/products/waveform-free), a
+   full DAW that costs nothing and loads VST3.
+2. Run Dub-Setup-windows.exe.
+3. In Waveform's settings, scan for plug-ins. Dub and Dub FX appear under
+   Jasper Meller.
+4. Add **Dub** to a track, search or paste a link, click **Make the file**, then
+   drag the finished row onto a track.
+
+No DAW at all: open **Dub Mini** from the Start menu. It is the same window.
+
 ## Other DAWs
 
 - **Ableton Live**: Plug-ins > VST3 (or Audio Units) > Jasper Meller. Drag a
@@ -92,7 +115,7 @@ not work: drag the file in instead.
 ## How it works
 
 ```
- Logic / Live / FL ...           Dub.app (already on the Mac)
+ Logic / Live / FL ...           the Dub app (already there) 
  ┌──────────────────┐  HTTP on   ┌───────────────────────────────┐
  │ Dub plug-in      │ 127.0.0.1  │ server.py: yt-dlp, ffmpeg,    │
  │ search, settings ├───────────>│ Deno. /api/search, /api/jobs, │
@@ -120,13 +143,16 @@ The app's side is in [server.py](../server.py): `POST /api/search`, plus
 
 ## Build it yourself
 
-You need Xcode's command-line tools (`xcode-select --install`) and CMake
+On a Mac you need Xcode's command-line tools (`xcode-select --install`) and CMake
 (`brew install cmake`). JUCE and the CLAP extensions are downloaded by CMake.
 
 ```
 cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 cmake --build plugin/build --config Release -j 8
 ```
+
+On Windows you need Visual Studio's C++ tools and CMake, then the same two
+commands with `-A x64` in place of the two `-D` options.
 
 The bundles land in `plugin/build/*_artefacts/Release/`. Copy them where the
 table above says, or run `install-plugin.sh` from a folder holding them. Check
@@ -136,7 +162,9 @@ Options: `-DDUB_CLAP=OFF`, `-DDUB_FX=OFF`, `-DDUB_JUCE_DIR=/path/to/JUCE`.
 GitHub Actions builds all of it on every push that touches the plug-in
 ([plugin.yml](../.github/workflows/plugin.yml)): universal binaries, auval,
 pluginval at strictness 7, a real download through `dub_client_check`, and a
-screenshot of Dub Mini. Tagged releases attach `Dub-Plugin-mac.zip`.
+screenshot of Dub Mini. [windows.yml](../.github/workflows/windows.yml) does the
+same on Windows, with the installer. Tagged releases attach `Dub-Plugin-mac.zip`
+and `Dub-Setup-windows.exe`.
 
 ## Notes
 

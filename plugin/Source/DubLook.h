@@ -19,6 +19,8 @@ namespace dub::look
     {
        #if JUCE_MAC
         const char* name = "Avenir Next Condensed";
+       #elif JUCE_WINDOWS
+        const char* name = "Franklin Gothic Medium";
        #else
         const char* name = "DejaVu Sans Condensed";
        #endif
@@ -28,7 +30,7 @@ namespace dub::look
     /** What's typed in, or filled in by the machine. */
     inline juce::Font typed (float height, bool bold = false)
     {
-       #if JUCE_MAC
+       #if JUCE_MAC || JUCE_WINDOWS
         const char* name = "Courier New";
        #else
         const char* name = "DejaVu Sans Mono";

@@ -2,11 +2,13 @@
 // plug-in uses, so the plug-in's side of the API can be tested with no DAW.
 //
 //   dub_client_check                 ping, and check the API's error answers
+//   dub_client_check --launch        open the Dub app first, like "Open Dub"
 //   dub_client_check --search QUERY  also search SoundCloud and YouTube
 //   dub_client_check --job URL DIR   also make a WAV of URL in DIR, at 48 kHz
 //
 // Exits non-zero on the first thing that isn't right.
 #include "DubClient.h"
+#include "HostActions.h"
 
 #include <iostream>
 
@@ -35,6 +37,13 @@ int main (int argc, char* argv[])
     check (dub::clock (187) == "3:07" && dub::clock (3723) == "1:02:03", "lengths read as clocks");
 
     dub::Client client;
+    if (args.contains ("--launch"))
+    {
+        check (client.connect().isVoid(), "Dub isn't open yet");
+        check (dub::host::launchDub(), "found the Dub app and opened it");
+        for (int i = 0; i < 60 && client.connect().isVoid(); ++i)
+            juce::Thread::sleep (500);
+    }
     auto info = client.connect (1500);
     check (! info.isVoid(), "found Dub on port " + juce::String (client.getPort()));
     if (info.isVoid())

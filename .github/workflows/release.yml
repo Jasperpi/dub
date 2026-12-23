@@ -1,6 +1,6 @@
 # Builds Dub.app on GitHub's Macs (one for Apple silicon, one for Intel), checks
-# that it launches and converts a track, builds the plug-in (plugin.yml), and
-# publishes all of it as a GitHub Release.
+# that it launches and converts a track, builds the plug-in (plugin.yml) and the
+# Windows installer (windows.yml), and publishes all of it as a GitHub Release.
 # Push a tag like v1.0.1 to release; run it by hand to build without releasing.
 name: Build Dub.app
 
@@ -108,8 +108,11 @@ jobs:
   plugin:
     uses: ./.github/workflows/plugin.yml
 
+  windows:
+    uses: ./.github/workflows/windows.yml
+
   release:
-    needs: [build, plugin]
+    needs: [build, plugin, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -122,6 +125,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" zips/*.zip \
+          gh release create "$GITHUB_REF_NAME" zips/*.zip zips/*.exe \
             --title "Dub ${GITHUB_REF_NAME#v}" \
             --notes-file packaging/RELEASE_NOTES.md

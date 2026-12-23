@@ -1,6 +1,7 @@
 # Dub as a plug-in: AU (Logic Pro, GarageBand), VST3 (Ableton Live, FL Studio,
 # Cubase, Studio One, Reaper...), CLAP (Bitwig, Reaper) and "Dub Mini", a small
 # window that floats beside any editor (Final Cut, Premiere, Resolve...).
+# On Windows: the same without the AU.
 #
 # The plug-in is a front end: the Dub app does the downloading and converting,
 # so the plug-in stays small and needs no Python, yt-dlp or ffmpeg of its own.
@@ -12,10 +13,15 @@
 cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS to run on")
-project(DubPlugin VERSION 1.2.0 LANGUAGES C CXX)
+# Windows: no separate Visual C++ runtime to install.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+project(DubPlugin VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+    add_compile_options(/utf-8 /MP)  # /MP: use every core
+endif()
 
 option(DUB_CLAP "Also build a CLAP plug-in (fetches clap-juce-extensions)" ON)
 option(DUB_FX "Also build Dub FX, the audio-effect version" ON)
@@ -126,7 +132,8 @@ dub_plugin(DubMini KIND STANDALONE NAME "Dub Mini" PRODUCT "Dub Mini" CODE Dubm
 
 if(DUB_TESTS)
     juce_add_console_app(dub_client_check PRODUCT_NAME "dub_client_check")
-    target_sources(dub_client_check PRIVATE Tests/ClientCheck.cpp Source/DubClient.cpp)
+    target_sources(dub_client_check PRIVATE Tests/ClientCheck.cpp Source/DubClient.cpp
+        Source/HostActions.cpp)
     target_include_directories(dub_client_check PRIVATE Source)
     target_compile_definitions(dub_client_check PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
         DUB_VERSION="${PROJECT_VERSION}")

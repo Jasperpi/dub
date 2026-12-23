@@ -1,0 +1,174 @@
+# Builds Dub for Windows: the app, the VST3 and CLAP plug-ins and Dub Mini, in
+# one installer, Dub-Setup-windows.exe. Then installs it, converts a track with
+# it, and checks the installed plug-ins with pluginval.
+# The release workflow calls this one, so tagged releases ship it.
+name: Build Dub for Windows
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "plugin/**"
+      - "packaging/**"
+      - "server.py"
+      - "updater.py"
+      - "index.html"
+      - "requirements.txt"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build the app
+        run: |
+          python -m pip install -r requirements.txt pywebview pyinstaller
+          if ($LASTEXITCODE) { exit 1 }
+          pyinstaller --noconfirm packaging/Dub.spec
+
+      - name: Build the plug-ins
+        timeout-minutes: 30
+        run: |
+          cmake -S plugin -B plugin/build -A x64
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build plugin/build --config Release --parallel
+
+      - name: Make the installer
+        run: |
+          $stage = "$env:RUNNER_TEMP\stage"; mkdir $stage | Out-Null
+          Copy-Item -Recurse dist\Dub $stage\Dub
+          $made = "plugin\build"
+          Copy-Item -Recurse "$made\Dub_artefacts\Release\VST3\Dub.vst3" $stage
+          Copy-Item -Recurse "$made\DubFX_artefacts\Release\VST3\Dub FX.vst3" $stage
+          Copy-Item "$made\Dub_artefacts\Release\CLAP\Dub.clap", "$made\DubFX_artefacts\Release\CLAP\Dub FX.clap" $stage
+          Copy-Item "$made\DubMini_artefacts\Release\Standalone\Dub Mini.exe" $stage
+          $version = python -c "import re; print(re.search(r'VERSION = .([\d.]+)', open('server.py', encoding='utf-8').read())[1])"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DStage=$stage" "/DVersion=$version" "/O$pwd" packaging\Dub.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Item Dub-Setup-windows.exe | Format-List Name, Length
+
+      # Before the checks, so a build that fails one can still be looked at.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dub-Setup-windows
+          path: Dub-Setup-windows.exe
+
+      - name: Install it
+        run: |
+          $p = Start-Process .\Dub-Setup-windows.exe "/VERYSILENT /SUPPRESSMSGBOXES /LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          if ($p.ExitCode) { Get-Content $env:RUNNER_TEMP\setup.log; exit 1 }
+          Get-ChildItem "$env:ProgramFiles\Dub", "$env:CommonProgramFiles\VST3", "$env:CommonProgramFiles\CLAP" | Format-Table FullName
+
+      - name: The plug-in's client opens Dub, searches and makes a WAV
+        run: |
+          $check = (Get-ChildItem plugin\build -Recurse -Filter dub_client_check.exe)[0].FullName
+          $out = "$env:RUNNER_TEMP\made"; mkdir $out | Out-Null
+          & $check --launch --search flickermood --job https://soundcloud.com/forss/flickermood $out
+          if ($LASTEXITCODE) { exit 1 }
+          $ff = (Get-ChildItem "$env:ProgramFiles\Dub" -Recurse -Filter ffmpeg*.exe)[0].FullName
+          $info = & $ff -hide_banner -i (Get-ChildItem $out -Filter *.wav)[0].FullName 2>&1 | Out-String
+          $info
+          if ($info -notmatch '48000 Hz') { exit 1 }
+          exit 0  # ffmpeg -i with no output file always exits 1
+
+      - name: The app's window, a second launch, an MP3 and the folder picker
+        if: ${{ !cancelled() }}
+        run: |
+          $api = "http://127.0.0.1:8765/api"
+          function Post($what, $body) { Invoke-RestMethod "$api/$what" -Method Post -ContentType application/json -Body $body }
+          function Shot($name) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$env:RUNNER_TEMP\$name.png")
+          }
+          $ping = Invoke-RestMethod "$api/ping"; $ping
+          if (-not $ping.window -or $ping.platform -ne 'win32') { throw "not the app" }
+
+          # Opening it again brings back the same window, not a second copy.
+          Start-Process "$env:ProgramFiles\Dub\Dub.exe" -Wait
+          $running = @(Get-Process Dub)
+          if ($running.Count -ne 1) { throw "$($running.Count) copies are running" }
+          Start-Sleep 3
+          Shot window
+
+          $id = (Post jobs '{"url":"https://soundcloud.com/forss/flickermood","format":"mp3","kbps":192}').id
+          foreach ($i in 1..90) {
+            $job = Invoke-RestMethod "$api/jobs/$id"
+            if ($job.state -in 'done', 'error') { break }
+            Start-Sleep 2
+          }
+          $job
+          if ($job.state -ne 'done') { throw "no MP3" }
+          $part = Invoke-WebRequest "$api/audio?path=$([uri]::EscapeDataString($job.path))" -Headers @{ Range = 'bytes=0-999' }
+          if ($part.StatusCode -ne 206) { throw "the player can't stream" }
+
+          # The folder picker opens, and Escape cancels it.
+          $pick = Start-Job { Invoke-RestMethod "$using:api/folder" -Method Post -ContentType application/json -Body '{}' }
+          Start-Sleep 6
+          Shot picker
+          if ($pick.State -ne 'Running') { Receive-Job $pick; throw "the folder picker didn't open" }
+          (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')
+          $answer = $pick | Wait-Job -Timeout 20 | Receive-Job
+          if (-not $answer.cancelled) { throw "the folder picker didn't close" }
+
+      - name: pluginval on the installed VST3s
+        if: ${{ !cancelled() }}
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip pv
+          foreach ($name in 'Dub', 'Dub FX') {
+            $log = "$env:RUNNER_TEMP\pluginval.txt"
+            $p = Start-Process pv\pluginval.exe "--strictness-level 7 --timeout-ms 120000 --validate `"$env:CommonProgramFiles\VST3\$name.vst3`"" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $log
+            Get-Content $log
+            if ($p.ExitCode) { throw "$name failed pluginval" }
+          }
+
+      - name: A picture of Dub Mini, connected to Dub
+        if: ${{ !cancelled() }}
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Start-Process "$env:ProgramFiles\Dub\Dub Mini.exe"
+          Start-Sleep 8
+          $b = [Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP\dub-mini.png")
+          Stop-Process -Name "Dub Mini"
+
+      - name: Quit and uninstall
+        run: |
+          Invoke-RestMethod http://127.0.0.1:8765/api/quit -Method Post -ContentType application/json -Body '{}'
+          Start-Sleep 4
+          if (Get-Process Dub -ErrorAction Ignore) { throw "Dub is still running" }
+          Start-Process "$env:ProgramFiles\Dub\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5
+          foreach ($left in "$env:ProgramFiles\Dub\Dub.exe", "$env:CommonProgramFiles\VST3\Dub.vst3", "$env:CommonProgramFiles\CLAP\Dub.clap") {
+            if (Test-Path $left) { throw "left behind: $left" }
+          }
+
+      - name: Dub's log
+        if: always()
+        run: Get-Content "$env:LOCALAPPDATA\Dub\dub.log" -ErrorAction Ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: ${{ runner.temp }}/*.png
+          if-no-files-found: ignore
