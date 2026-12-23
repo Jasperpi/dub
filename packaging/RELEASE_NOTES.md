@@ -16,7 +16,7 @@ For Windows 10 and 11. One installer adds the app, the VST3 and CLAP plug-ins an
 
 ### New in 1.3: Windows
 
-Dub, its plug-in and Dub Mini now run on Windows, in any DAW that loads VST3 or CLAP: Waveform Free, Ableton Live, FL Studio, Cubase, Reaper, Bitwig and more.
+The Dub app and Dub Mini now run on Windows. The plug-in comes as VST3 and CLAP, the types that Waveform Free, Ableton Live, FL Studio, Cubase, Reaper and Bitwig load. It passes automated plug-in checks on Windows, but nobody has tried it inside each of those programs yet, so if one gives you trouble, Dub Mini does the same job in its own window.
 
 ### Dub inside Logic
 
