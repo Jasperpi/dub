@@ -21,3 +21,9 @@ curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install-plugin.sh
 ```
 
 Or download **Dub-Plugin-mac.zip** below and double-click **Install.command**. In Logic: new Software Instrument track, Instrument slot, AU Instruments > Jasper Meller > **Dub**. [The full guide](https://github.com/Jasperpi/dub/blob/main/plugin/README.md).
+
+### What Dub works with
+
+![A tree of the music and video software Dub works with, split into free and paid](https://raw.githubusercontent.com/Jasperpi/dub/main/packaging/dub-works-with.png)
+
+[Links to every program](https://github.com/Jasperpi/dub/blob/main/plugin/WORKS-WITH.md)
