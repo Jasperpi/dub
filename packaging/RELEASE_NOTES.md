@@ -10,11 +10,19 @@ Or skip all that: paste this into Terminal and it installs and opens Dub for you
 curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install.sh | bash
 ```
 
-### New in 1.2: Dub inside Logic
+## [Download Dub for Windows](https://github.com/Jasperpi/dub/releases/latest/download/Dub-Setup-windows.exe)
+
+For Windows 10 and 11. One installer adds the app, the VST3 and CLAP plug-ins and Dub Mini. If Windows says **Windows protected your PC**, click **More info**, then **Run anyway**.
+
+### New in 1.3: Windows
+
+Dub, its plug-in and Dub Mini now run on Windows, in any DAW that loads VST3 or CLAP: Waveform Free, Ableton Live, FL Studio, Cubase, Reaper, Bitwig and more.
+
+### Dub inside Logic
 
 Search YouTube or SoundCloud right from Dub's page: type words instead of a link.
 
-And there's now a **Dub plug-in** for Logic Pro, GarageBand, Ableton Live, FL Studio, Reaper, Bitwig and more, plus **Dub Mini** for Final Cut, Premiere and Resolve. Search or paste a link, pick your settings, then drag the file onto a track, or let Dub put it into Logic. Install it (with Dub already installed) by pasting this into Terminal:
+There's a **Dub plug-in** for Logic Pro, GarageBand, Ableton Live, FL Studio, Reaper, Bitwig and more, plus **Dub Mini** for Final Cut, Premiere and Resolve. Search or paste a link, pick your settings, then drag the file onto a track, or let Dub put it into Logic. Install it (with Dub already installed) on a Mac by pasting this into Terminal:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/Jasperpi/dub/main/install-plugin.sh | bash
