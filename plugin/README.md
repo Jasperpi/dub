@@ -102,6 +102,8 @@ No DAW at all: open **Dub Mini** from the Start menu. It is the same window.
 
 ## Other DAWs
 
+[Every program Dub works with](WORKS-WITH.md), free and paid, with links.
+
 - **Ableton Live**: Plug-ins > VST3 (or Audio Units) > Jasper Meller. Drag a
   finished file into Session or Arrangement view.
 - **FL Studio**: add Dub as a generator from the Plugin database (VST3), then
