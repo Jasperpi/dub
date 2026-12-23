@@ -727,7 +727,9 @@ function renderCopies() {
 function showDest(out) {
   const home = (state.home || "").replace(/\\/g, "/");
   out = out.replace(/\\/g, "/");
-  $("dest").textContent = home && out.startsWith(home) ? "~" + out.slice(home.length) : out;
+  const inHome = home && out.startsWith(home + "/");
+  if (state.platform === "win32") $("dest").textContent = (inHome ? out.slice(home.length + 1) : out).replace(/\//g, "\\");
+  else $("dest").textContent = inHome ? "~" + out.slice(home.length) : out;
 }
 
 $("url").addEventListener("input", onLinkChange);

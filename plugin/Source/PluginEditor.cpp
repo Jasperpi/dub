@@ -276,6 +276,8 @@ DubEditor::DubEditor (DubProcessor& p)
    #if JUCE_MAC
     after.addItem ("Show it in Finder", 2);
     after.addItem ("Put it into Logic", 3);
+   #elif JUCE_WINDOWS
+    after.addItem ("Show it in Explorer", 2);
    #else
     after.addItem ("Show it in its folder", 2);
    #endif

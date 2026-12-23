@@ -26,7 +26,14 @@ Response Client::request (int port, const juce::String& method, const juce::Stri
     }
     juce::StreamingSocket socket;
 
-    if (! socket.connect ("127.0.0.1", port, timeoutMs))
+   #if JUCE_WINDOWS
+    // Windows takes two seconds to say that nothing listens on a port. Dub's
+    // own ports answer at once, so don't wait for that on each of the ten.
+    const auto connectMs = juce::jmin (timeoutMs, 250);
+   #else
+    const auto connectMs = timeoutMs;
+   #endif
+    if (! socket.connect ("127.0.0.1", port, connectMs))
     {
         r.error = "Dub isn't running.";
         return r;

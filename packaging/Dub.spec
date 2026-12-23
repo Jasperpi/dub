@@ -1,7 +1,8 @@
-# PyInstaller spec for Dub.app.  From the repo root:
+# PyInstaller spec for Dub.app and Dub.exe.  From the repo root:
 #   pip install -r requirements.txt pywebview pyinstaller
 #   pyinstaller --noconfirm packaging/Dub.spec
-# Produces dist/Dub.app on macOS (dist/Dub elsewhere, for testing).
+# Produces dist/Dub.app on macOS and dist/Dub/Dub.exe on Windows, which
+# packaging/Dub.iss turns into an installer (dist/Dub elsewhere, for testing).
 import os
 import shutil
 import sys
@@ -20,7 +21,7 @@ if not deno:
 binaries = [(imageio_ffmpeg.get_ffmpeg_exe(), "bin"), (deno, "bin")]
 datas = [(str(ROOT / "index.html"), ".")]
 hiddenimports = ["updater"]
-# pywebview gives the app its window (WebKit on macOS).
+# pywebview gives the app its window (WebKit on macOS, WebView2 on Windows).
 for pkg in ("yt_dlp", "yt_dlp_ejs", "certifi", "webview"):
     d, b, h = collect_all(pkg)
     datas += d
@@ -38,7 +39,8 @@ a = Analysis(
     excludes=["imageio_ffmpeg", "tkinter"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Dub", console=False)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Dub", console=False,
+          icon=str(ROOT / "packaging" / "Dub.ico") if sys.platform == "win32" else None)
 coll = COLLECT(exe, a.binaries, a.datas, name="Dub")
 
 if sys.platform == "darwin":

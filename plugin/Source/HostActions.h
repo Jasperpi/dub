@@ -16,6 +16,6 @@ namespace dub::host
     /** True when the plug-in is running inside Logic Pro. */
     bool insideLogic();
 
-    /** "~/Music/Samples" for a path in the home folder. */
+    /** "~/Music/Samples" for a path in the home folder ("Music\\Samples" on Windows). */
     juce::String shortPath (const juce::String& path);
 }

@@ -2,9 +2,10 @@
 
 Runs only on this computer (127.0.0.1). Two ways to run it:
 
-- As Dub.app (built by .github/workflows/release.yml): a normal Mac app with
-  its own window (a WebKit view via pywebview) and a Dock icon. The server
-  runs inside it and stops when the window closes.
+- As Dub.app (built by .github/workflows/release.yml) or Dub.exe (built by
+  .github/workflows/windows.yml): a normal app with its own window (pywebview:
+  WebKit on a Mac, WebView2 on Windows). The server runs inside it and stops
+  when the window closes.
 - From source: the launcher next to this file, or `python3 server.py`, which
   opens the page in your browser. Add `--window` to get the app's window
   instead (needs pywebview). Uses the system ffmpeg when there is one,
@@ -21,12 +22,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import updater
 
@@ -38,7 +40,7 @@ except Exception:  # a downloaded yt-dlp that won't import: use the bundled one
     YTDLP_SOURCE = None
     import yt_dlp
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # What the Dub plug-in (plugin/) checks for: 2 adds search, a folder per job,
 # a WAV sample rate and handing a file to Logic Pro.
 API = 2
@@ -98,6 +100,22 @@ def initial_out_dir() -> Path:
     saved = load_settings().get("out_dir")
     if saved and Path(saved).is_dir():
         return Path(saved)
+    return downloads_dir()
+
+
+def downloads_dir() -> Path:
+    if sys.platform == "win32":  # people move it, often to another drive
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows"
+                                r"\CurrentVersion\Explorer\User Shell Folders") as key:
+                raw, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
+            moved = Path(os.path.expandvars(raw))
+            if moved.is_dir():
+                return moved
+        except OSError:
+            pass  # never moved
     return Path.home() / "Downloads"
 
 
@@ -313,13 +331,14 @@ def run_job(job_id: str, url: str, fmt: str, kbps: int, out_dir: Path,
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# ------------------------------------------------------- the Mac's side
+# -------------------------------------------------- the computer's side
 
 def reveal(path: str) -> None:
     if sys.platform == "darwin":
         subprocess.Popen(["open", "-R", path])
     elif sys.platform == "win32":
-        subprocess.Popen(["explorer", f"/select,{path}"])
+        # As one string: Explorer wants quotes around the path only.
+        subprocess.Popen(f'explorer /select,"{path}"')
     else:
         subprocess.Popen(["xdg-open", str(Path(path).parent)])
 
@@ -388,6 +407,56 @@ def import_into_logic(path: Path) -> str | None:
                     "Automation, turn it on under Dub, then try again.")
         return "Couldn't import into Logic. Drag the file in instead."
     return None
+
+
+# Windows starts a second copy when an open app is opened again (macOS brings
+# the first one back), so there Dub looks after that itself.
+
+_MUTEX = None  # held for as long as Dub runs
+
+
+def first_copy() -> bool:
+    """False if a Dub window is already open. Windows only."""
+    global _MUTEX
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    _MUTEX = kernel32.CreateMutexW(None, False, "Local\\com.jaspermeller.dub")
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def show_first_copy() -> None:
+    """Bring the Dub that is already open to the front."""
+    import ctypes
+
+    ctypes.windll.user32.AllowSetForegroundWindow(-1)  # let it take the focus
+    for _ in range(20):  # it may still be starting
+        port = running_port()
+        if port:
+            req = Request(f"http://127.0.0.1:{port}/api/show", data=b"{}",
+                          headers={"Content-Type": "application/json"})
+            urlopen(req, timeout=5).close()
+            return
+        time.sleep(0.5)
+
+
+def show_window() -> None:
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    hwnd = ctypes.c_void_p(WINDOW.native.Handle.ToInt64())
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+
+
+def remember_where() -> None:
+    """Note where Dub.exe is, so the plug-in's "Open Dub" can find it."""
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Dub") as key:
+        winreg.SetValueEx(key, "App", 0, winreg.REG_SZ, sys.executable)
 
 
 def can_choose_folder() -> bool:
@@ -588,6 +657,10 @@ class Handler(BaseHTTPRequestHandler):
             reveal(str(target))
             return self.send_json(200, {"ok": True})
 
+        if path == "/api/show" and WINDOW is not None and sys.platform == "win32":
+            show_window()
+            return self.send_json(200, {"ok": True})
+
         if path == "/api/quit" and WINDOW is not None:
             self.send_json(200, {"ok": True})
             threading.Timer(0.2, WINDOW.destroy).start()
@@ -607,17 +680,22 @@ def running_port() -> int | None:
     return None
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows this flag would let two programs share one port.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def bind() -> ThreadingHTTPServer:
     for port in PORTS:
         try:
-            return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            return Server(("127.0.0.1", port), Handler)
         except OSError:
             continue
     raise SystemExit(f"Ports {PORTS.start} to {PORTS.stop - 1} are all in use.")
 
 
 def log_to_file() -> None:
-    """A Finder-launched app has nowhere to print; keep a log instead."""
+    """An app opened by its icon has nowhere to print; keep a log instead."""
     if sys.platform == "darwin":
         log = Path.home() / "Library" / "Logs" / "Dub.log"
     else:
@@ -640,6 +718,7 @@ def run_window(url: str) -> None:
     WINDOW = webview.create_window(
         "Dub", url, width=920, height=960, min_size=(420, 560),
         background_color="#F6ECB0", text_select=True,
+        minimized="--minimized" in sys.argv,  # how the plug-in opens it on Windows
     )
     # Keep localStorage (the list of copies) between launches.
     webview.start(private_mode=False, storage_path=str(updater.support_dir() / "webview"))
@@ -648,6 +727,12 @@ def run_window(url: str) -> None:
 def main() -> None:
     if APP:
         log_to_file()
+    if APP and sys.platform == "win32":
+        if not first_copy():
+            if "--minimized" not in sys.argv:
+                show_first_copy()
+            return
+        remember_where()
     if not WINDOWED:
         port = running_port()
         if port:
